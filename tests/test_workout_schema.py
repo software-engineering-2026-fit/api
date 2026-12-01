@@ -1,5 +1,6 @@
 import unittest
 from datetime import datetime, timezone
+from unittest.mock import patch
 from uuid import UUID
 
 from fastapi.testclient import TestClient
@@ -19,7 +20,7 @@ from app.models import (
 )
 from app.auth.security import get_current_user
 from app.db.database import get_session
-from app.main import app
+from app.main import app, application
 from app.services.workout_service import (
     delete_workout_session_log,
     get_workout_session_log,
@@ -360,6 +361,27 @@ class WorkoutSchemaTests(unittest.TestCase):
             )
             self.assertEqual(rejected_log.status_code, 409)
 
+    def test_cors_headers_are_added_to_unhandled_server_errors(self) -> None:
+        def session_override():
+            yield self.session
+
+        app.dependency_overrides[get_session] = session_override
+        with patch(
+            "app.routes.auth.authenticate_user",
+            side_effect=RuntimeError("Authentication backend failed"),
+        ):
+            with TestClient(application, raise_server_exceptions=False) as client:
+                response = client.post(
+                    "/auth/token",
+                    data={"username": "user@example.com", "password": "password"},
+                    headers={"Origin": "https://se-frontend.steensoft.dk"},
+                )
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(
+            response.headers["access-control-allow-origin"],
+            "https://se-frontend.steensoft.dk",
+        )
 
 
 if __name__ == "__main__":

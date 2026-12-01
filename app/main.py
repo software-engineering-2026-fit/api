@@ -10,18 +10,6 @@ from app.routes.workout_sessions import router as workout_sessions_router
 
 app = FastAPI()
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "https://se-frontend.steensoft.dk"
-    ],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
 app.include_router(users_router)
 app.include_router(workouts_router)
 app.include_router(workout_sessions_router)
@@ -36,3 +24,17 @@ async def root():
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+application = CORSMiddleware(
+    app=app,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "https://se-frontend.steensoft.dk",
+        "http://se-frontend.steensoft.dk"
+    ],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
