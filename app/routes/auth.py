@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from app.auth.security import (
@@ -15,12 +16,30 @@ from app.services.user_service import authenticate_user, create_user
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+def _is_duplicate_email_error(error: IntegrityError) -> bool:
+    constraint_name = getattr(
+        getattr(error.orig, "diag", None), "constraint_name", None
+    )
+    if constraint_name == "users_email_key":
+        return True
+    return "UNIQUE constraint failed: users.email" in str(error.orig)
+
+
 @router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
 def register(
     user: UserCreate,
     session: Annotated[Session, Depends(get_session)],
 ) -> User:
-    return create_user(session, user)
+    try:
+        return create_user(session, user)
+    except IntegrityError as error:
+        session.rollback()
+        if _is_duplicate_email_error(error):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A user with this email already exists",
+            ) from None
+        raise
 
 
 @router.post("/token")

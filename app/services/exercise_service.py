@@ -1,8 +1,9 @@
 from uuid import UUID
 
-from sqlmodel import Session, col, or_, select
+from sqlmodel import Session
 
 from app.models import Exercise, ExerciseCreate
+from app.services.exercise_query_builder import ExerciseQueryBuilder
 
 
 def search_exercises(
@@ -13,24 +14,14 @@ def search_exercises(
     limit: int = 50,
     offset: int = 0,
 ) -> list[Exercise]:
-    statement = select(Exercise)
-
-    if query:
-        pattern = f"%{query.strip()}%"
-        statement = statement.where(
-            or_(
-                col(Exercise.name).ilike(pattern),
-                col(Exercise.description).ilike(pattern),
-                col(Exercise.muscle_group).ilike(pattern),
-                col(Exercise.equipment).ilike(pattern),
-            )
-        )
-    if muscle_group:
-        statement = statement.where(col(Exercise.muscle_group).ilike(muscle_group.strip()))
-    if equipment:
-        statement = statement.where(col(Exercise.equipment).ilike(equipment.strip()))
-
-    statement = statement.order_by(Exercise.name).offset(offset).limit(limit)
+    statement = (
+        ExerciseQueryBuilder()
+        .search(query)
+        .with_muscle_group(muscle_group)
+        .with_equipment(equipment)
+        .paginate(limit, offset)
+        .build()
+    )
     return list(session.exec(statement).all())
 
 

@@ -361,6 +361,36 @@ class WorkoutSchemaTests(unittest.TestCase):
             self.assertEqual(rejected_log.status_code, 409)
 
 
+    def test_register_returns_conflict_for_existing_email(self) -> None:
+        self.session.add(
+            User(
+                email="existing@example.com",
+                name="Existing User",
+                hashed_password="existing-hash",
+            )
+        )
+        self.session.commit()
+
+        def session_override():
+            yield self.session
+
+        app.dependency_overrides[get_session] = session_override
+        with TestClient(app) as client:
+            response = client.post(
+                "/auth/register",
+                json={
+                    "email": "existing@example.com",
+                    "name": "Duplicate User",
+                    "password": "password",
+                },
+            )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            response.json()["detail"],
+            "A user with this email already exists",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
