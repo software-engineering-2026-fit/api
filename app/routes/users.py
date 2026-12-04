@@ -41,11 +41,11 @@ def update_username(
     _: Annotated[User, Depends(get_current_user)],
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
-) -> User:
+) -> UserNewUsername:
     user = update_user_name(session, current_user.id, new_username)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found",
         )
-    return user
+    return UserNewUsername(new_username=user.name)

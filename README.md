@@ -68,8 +68,20 @@ uv run uvicorn app.main:app --reload
 Run the test suite with:
 
 ```powershell
-uv run python -m unittest tests/test_workout_schema.py
+uv run python -m unittest discover -s tests -v
 ```
+
+Run one test category at a time:
+
+```powershell
+uv run python -m unittest discover -s tests/unit -v
+uv run python -m unittest discover -s tests/functional -v
+uv run python -m unittest discover -s tests/system -v
+```
+
+Non-functional measurements and UAT are not automated in this API test suite:
+the documented performance and availability targets require a separate test
+environment, and UAT requires participants and recorded feedback.
 
 ## Environment variables
 

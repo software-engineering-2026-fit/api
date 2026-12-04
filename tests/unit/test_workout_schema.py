@@ -2,7 +2,6 @@ import unittest
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi.testclient import TestClient
 from sqlalchemy import event, inspect
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
@@ -17,9 +16,6 @@ from app.models import (
     WorkoutSessionLog,
     WorkoutSessionLogUpdate,
 )
-from app.auth.security import get_current_user
-from app.db.database import get_session
-from app.main import app
 from app.services.workout_service import (
     delete_workout_session_log,
     get_workout_session_log,
@@ -27,7 +23,7 @@ from app.services.workout_service import (
 )
 
 
-class WorkoutSchemaTests(unittest.TestCase):
+class WorkoutDataIntegrityTests(unittest.TestCase):
     def setUp(self) -> None:
         self.engine = create_engine(
             "sqlite://",
@@ -43,7 +39,6 @@ class WorkoutSchemaTests(unittest.TestCase):
         self.session = Session(self.engine)
 
     def tearDown(self) -> None:
-        app.dependency_overrides.clear()
         self.session.close()
         self.engine.dispose()
 
@@ -206,6 +201,38 @@ class WorkoutSchemaTests(unittest.TestCase):
         self.assertEqual(len(user.workout_links), 2)
         self.assertEqual(len(exercise.workout_links), 2)
 
+    def test_individual_logs_can_be_updated_and_deleted_independently(self) -> None:
+        user = User(email="logs@example.com", name="User", hashed_password="hash")
+        workout = Workout(name="Strength")
+        exercise = Exercise(name="Bench Press")
+        self.session.add_all([user, workout, exercise])
+        self.session.flush()
+        membership = UserWorkout(
+            user_id=user.id,
+            workout_id=workout.id,
+            owner=True,
+        )
+        workout_session = WorkoutSession(
+            user_workout=membership,
+            date=datetime(2026, 11, 13, tzinfo=timezone.utc),
+        )
+        first_log = WorkoutSessionLog(
+            workout_session=workout_session,
+            exercise_id=exercise.id,
+            reps=8,
+            weight=40,
+        )
+        second_log = WorkoutSessionLog(
+            workout_session=workout_session,
+            exercise_id=exercise.id,
+            reps=6,
+            weight=45,
+        )
+        self.session.add_all(
+            [membership, workout_session, first_log, second_log]
+        )
+        self.session.commit()
+
         log_row = get_workout_session_log(
             self.session, first_log.id, workout_session.id
         )
@@ -218,6 +245,7 @@ class WorkoutSchemaTests(unittest.TestCase):
         log_row = get_workout_session_log(
             self.session, first_log.id, workout_session.id
         )
+        self.assertIsNotNone(log_row)
         delete_workout_session_log(self.session, log_row[0])
         self.assertIsNone(self.session.get(WorkoutSessionLog, first_log.id))
         self.assertIsNotNone(self.session.get(WorkoutSessionLog, second_log.id))
@@ -262,135 +290,6 @@ class WorkoutSchemaTests(unittest.TestCase):
         self.assertEqual(self.session.exec(select(WorkoutExercise)).all(), [])
         self.assertEqual(self.session.exec(select(WorkoutSession)).all(), [])
         self.assertEqual(self.session.exec(select(WorkoutSessionLog)).all(), [])
-
-    def test_session_and_individual_log_endpoints(self) -> None:
-        user = User(email="api@example.com", name="API User", hashed_password="hash")
-        workout = Workout(name="API Workout")
-        exercise = Exercise(name="API Exercise")
-        self.session.add_all([user, workout, exercise])
-        self.session.flush()
-        membership = UserWorkout(
-            user_id=user.id, workout_id=workout.id, owner=True
-        )
-        self.session.add_all(
-            [
-                membership,
-                WorkoutExercise(workout_id=workout.id, exercise_id=exercise.id),
-            ]
-        )
-        self.session.commit()
-        user_id = user.id
-        workout_id = workout.id
-        exercise_id = exercise.id
-
-        def current_user_override() -> User:
-            return self.session.get(User, user_id)
-
-        def session_override():
-            with Session(self.engine) as request_session:
-                yield request_session
-
-        app.dependency_overrides[get_current_user] = current_user_override
-        app.dependency_overrides[get_session] = session_override
-        with TestClient(app) as client:
-            session_response = client.post(
-                "/workout-sessions/",
-                json={"workout_id": str(workout_id)},
-            )
-            self.assertEqual(session_response.status_code, 201)
-            session_data = session_response.json()
-            workout_session_id = session_data["id"]
-            self.assertIsNotNone(session_data["date"])
-            self.assertIsNone(session_data["ended_at"])
-            self.assertEqual(session_data["workout_id"], str(workout_id))
-            self.assertEqual(session_data["workout_name"], "API Workout")
-            self.assertNotEqual(session_data["user_workout_id"], str(workout_id))
-
-            payload = {
-                "exercise_id": str(exercise_id),
-                "reps": 8,
-                "weight": 40,
-            }
-            first = client.post(
-                f"/workout-sessions/{workout_session_id}/logs", json=payload
-            )
-            second = client.post(
-                f"/workout-sessions/{workout_session_id}/logs", json=payload
-            )
-            self.assertEqual(first.status_code, 201)
-            self.assertEqual(second.status_code, 201)
-            first_log_id = first.json()["id"]
-            second_log_id = second.json()["id"]
-            self.assertNotEqual(first_log_id, second_log_id)
-            self.assertEqual(first.json()["workout_session_id"], workout_session_id)
-            self.assertEqual(first.json()["exercise_id"], str(exercise_id))
-            self.assertIsNotNone(first.json()["timestamp"])
-
-            updated = client.patch(
-                f"/workout-sessions/{workout_session_id}/logs/{first_log_id}",
-                json={"reps": 10},
-            )
-            self.assertEqual(updated.status_code, 200)
-            self.assertEqual(updated.json()["reps"], 10)
-            deleted = client.delete(
-                f"/workout-sessions/{workout_session_id}/logs/{first_log_id}"
-            )
-            self.assertEqual(deleted.status_code, 204)
-
-            logs = client.get(f"/workout-sessions/{workout_session_id}/logs")
-            self.assertEqual(logs.status_code, 200)
-            self.assertEqual([item["id"] for item in logs.json()], [second_log_id])
-
-            end_response = client.post(
-                f"/workout-sessions/{workout_session_id}/end"
-            )
-            self.assertEqual(end_response.status_code, 200)
-            ended_at = end_response.json()["ended_at"]
-            self.assertIsNotNone(ended_at)
-
-            repeated_end = client.post(
-                f"/workout-sessions/{workout_session_id}/end"
-            )
-            self.assertEqual(repeated_end.status_code, 200)
-            self.assertEqual(repeated_end.json()["ended_at"], ended_at)
-
-            rejected_log = client.post(
-                f"/workout-sessions/{workout_session_id}/logs",
-                json=payload,
-            )
-            self.assertEqual(rejected_log.status_code, 409)
-
-
-    def test_register_returns_conflict_for_existing_email(self) -> None:
-        self.session.add(
-            User(
-                email="existing@example.com",
-                name="Existing User",
-                hashed_password="existing-hash",
-            )
-        )
-        self.session.commit()
-
-        def session_override():
-            yield self.session
-
-        app.dependency_overrides[get_session] = session_override
-        with TestClient(app) as client:
-            response = client.post(
-                "/auth/register",
-                json={
-                    "email": "existing@example.com",
-                    "name": "Duplicate User",
-                    "password": "password",
-                },
-            )
-
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(
-            response.json()["detail"],
-            "A user with this email already exists",
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,7 @@ from app.models import Exercise
 from app.services.exercise_service import search_exercises
 
 
-class ExerciseQueryBuilderTests(unittest.TestCase):
+class ExerciseSearchTests(unittest.TestCase):
     def test_search_combines_filters_and_paginates_in_name_order(self) -> None:
         engine = create_engine(
             "sqlite://",
