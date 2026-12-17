@@ -7,17 +7,16 @@ from sqlmodel import Session
 from app.auth.security import get_current_user
 from app.db.database import get_session
 from app.models import User, UserRead, UserNewUsername
-from app.services.user_service import get_user, list_users, update_user_name
+from app.services.user_service import get_user, update_user_name
 
 router = APIRouter(prefix="/users", tags=["users"])
 
 
 @router.get("/", response_model=list[UserRead])
 def read_users(
-    _: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(get_session)],
+    current_user: Annotated[User, Depends(get_current_user)],
 ) -> list[User]:
-    return list_users(session)
+    return [current_user]
 
 
 @router.get("/{user_id}", response_model=UserRead)
