@@ -6,6 +6,7 @@ from sqlmodel import select
 from app.models import (
     Exercise,
     User,
+    UserWorkout,
     Workout,
     WorkoutExercise,
     WorkoutSession,
@@ -105,12 +106,29 @@ class WorkoutRouteTests(ApiTestCase):
         self.assertEqual(deleted.status_code, 204)
 
     def test_share_code_imports_workout_for_another_user(self) -> None:
+        exercise = Exercise(
+            name="Imported Squat",
+            muscle_group="Legs",
+            equipment="Barbell",
+        )
+        self.session.add(exercise)
+        self.session.commit()
+        exercise_id = exercise.id
+        original_user_id = self.user_id
+
         with self.client() as client:
             created = client.post(
                 "/workouts/",
                 json={"name": "Shared by code", "description": "Reusable plan"},
             )
             workout_id = created.json()["id"]
+            client.post(
+                f"/workouts/{workout_id}/exercises",
+                json={
+                    "exercise_id": str(exercise_id),
+                    "description": "3 sets of 5",
+                },
+            )
             initial_status = client.get(f"/workouts/{workout_id}/share-code")
             enabled = client.put(
                 f"/workouts/{workout_id}/share-code",
@@ -121,6 +139,7 @@ class WorkoutRouteTests(ApiTestCase):
                 f"/workouts/{workout_id}/share-code",
                 json={"enabled": False},
             )
+            disabled_detail = client.get(f"/workouts/{workout_id}")
             reenabled = client.put(
                 f"/workouts/{workout_id}/share-code",
                 json={"enabled": True},
@@ -144,7 +163,12 @@ class WorkoutRouteTests(ApiTestCase):
                 json={"share_code": enabled.json()["share_code"]},
             )
             workouts = client.get("/workouts/")
-            detail = client.get(f"/workouts/{workout_id}")
+            imported_exercises = client.get(
+                f"/workouts/{imported.json()['id']}/exercises"
+            )
+            original_detail = client.get(f"/workouts/{workout_id}")
+            published_list = client.get("/workouts/published")
+            author_profile = client.get(f"/users/{original_user_id}/profile")
             unauthorized_code = client.post(f"/workouts/{workout_id}/share-code")
 
         share_code = enabled.json()["share_code"]
@@ -155,14 +179,148 @@ class WorkoutRouteTests(ApiTestCase):
         self.assertEqual(generated_again.json()["share_code"], share_code)
         self.assertFalse(disabled.json()["enabled"])
         self.assertIsNone(disabled.json()["share_code"])
+        self.assertFalse(disabled_detail.json()["is_published"])
+        self.assertFalse(disabled_detail.json()["share_enabled"])
+        self.assertIsNone(disabled_detail.json()["published_at"])
         self.assertEqual(reenabled.json()["share_code"], share_code)
         self.assertEqual(imported.status_code, 200, imported.text)
         self.assertEqual(imported_again.status_code, 200, imported_again.text)
-        self.assertFalse(imported.json()["is_owner"])
-        self.assertEqual([item["id"] for item in workouts.json()], [workout_id])
-        self.assertTrue(workouts.json()[0]["share_enabled"])
-        self.assertFalse(detail.json()["is_owner"])
+        imported_workout = imported.json()
+        self.assertNotEqual(imported_workout["id"], workout_id)
+        self.assertTrue(imported_workout["is_owner"])
+        self.assertEqual(imported_workout["created_by_id"], str(other_user.id))
+        self.assertEqual(imported_workout["name"], "Shared by code")
+        self.assertEqual(imported_workout["description"], "Reusable plan")
+        self.assertEqual(imported_workout["creator_name"], "Share Code User")
+        self.assertEqual(imported_workout["exercise_names"], ["Imported Squat"])
+        self.assertEqual(imported_workout["imported_from_id"], workout_id)
+        self.assertNotEqual(imported_again.json()["id"], imported_workout["id"])
+        self.assertEqual(imported_again.json()["imported_from_id"], workout_id)
+        self.assertEqual(
+            {item["id"] for item in workouts.json()},
+            {imported_workout["id"], imported_again.json()["id"]},
+        )
+        self.assertEqual(len(imported_exercises.json()), 1)
+        self.assertEqual(
+            imported_exercises.json()[0]["exercise"]["id"],
+            str(exercise_id),
+        )
+        self.assertEqual(imported_exercises.json()[0]["description"], "3 sets of 5")
+        self.assertFalse(imported_workout["is_published"])
+        self.assertEqual(original_detail.status_code, 200, original_detail.text)
+        self.assertFalse(original_detail.json()["is_owner"])
+        self.assertTrue(original_detail.json()["is_published"])
+        self.assertIsInstance(
+            datetime.fromisoformat(original_detail.json()["published_at"]),
+            datetime,
+        )
+        published_ids = [item["id"] for item in published_list.json()]
+        self.assertIn(workout_id, published_ids)
+        self.assertNotIn(imported_workout["id"], published_ids)
+        self.assertIn(
+            workout_id,
+            [
+                item["id"]
+                for item in author_profile.json()["published_workouts"]
+            ],
+        )
         self.assertEqual(unauthorized_code.status_code, 403)
+        self.session.expire_all()
+        original_memberships = self.session.exec(
+            select(UserWorkout).where(UserWorkout.workout_id == UUID(workout_id))
+        ).all()
+        self.assertEqual(
+            [(link.user_id, link.owner) for link in original_memberships],
+            [(original_user_id, True)],
+        )
+
+    def test_import_published_workout_by_id(self) -> None:
+        exercise = Exercise(
+            name="Imported Press",
+            muscle_group="Chest",
+            equipment="Barbell",
+        )
+        self.session.add(exercise)
+        self.session.commit()
+        exercise_id = exercise.id
+        original_user_id = self.user_id
+
+        with self.client() as client:
+            private_workout = client.post(
+                "/workouts/",
+                json={"name": "Private plan"},
+            )
+            created = client.post(
+                "/workouts/",
+                json={"name": "Published plan", "description": "Import by id"},
+            )
+            workout_id = created.json()["id"]
+            client.post(
+                f"/workouts/{workout_id}/exercises",
+                json={
+                    "exercise_id": str(exercise_id),
+                    "description": "4 sets of 8",
+                },
+            )
+            client.put(
+                f"/workouts/{workout_id}/share-code",
+                json={"enabled": True},
+            )
+
+            other_user = User(
+                email="import-by-id@example.com",
+                name="Import By Id",
+                hashed_password="hash",
+            )
+            self.session.add(other_user)
+            self.session.commit()
+            self.user_id = other_user.id
+
+            published_detail = client.get(f"/workouts/{workout_id}")
+            private_import = client.post(
+                f"/workouts/{private_workout.json()['id']}/import"
+            )
+            imported = client.post(f"/workouts/{workout_id}/import")
+            original_after_import = client.get(f"/workouts/{workout_id}")
+            own_workouts = client.get("/workouts/")
+            imported_exercises = client.get(
+                f"/workouts/{imported.json()['id']}/exercises"
+            )
+
+        self.assertEqual(published_detail.status_code, 200, published_detail.text)
+        self.assertFalse(published_detail.json()["is_owner"])
+        self.assertFalse(published_detail.json()["is_member"])
+        self.assertEqual(private_import.status_code, 404)
+        self.assertEqual(imported.status_code, 200, imported.text)
+        imported_workout = imported.json()
+        self.assertNotEqual(imported_workout["id"], workout_id)
+        self.assertEqual(imported_workout["imported_from_id"], workout_id)
+        self.assertEqual(imported_workout["created_by_id"], str(other_user.id))
+        self.assertEqual(imported_workout["name"], "Published plan")
+        self.assertEqual(imported_workout["description"], "Import by id")
+        self.assertTrue(imported_workout["is_owner"])
+        self.assertTrue(imported_workout["is_member"])
+        self.assertFalse(imported_workout["is_published"])
+        self.assertEqual(imported_workout["exercise_names"], ["Imported Press"])
+        self.assertFalse(original_after_import.json()["is_member"])
+        self.assertEqual(
+            [item["id"] for item in own_workouts.json()],
+            [imported_workout["id"]],
+        )
+        self.assertEqual(len(imported_exercises.json()), 1)
+        self.assertEqual(
+            imported_exercises.json()[0]["exercise"]["id"],
+            str(exercise_id),
+        )
+        self.assertEqual(imported_exercises.json()[0]["description"], "4 sets of 8")
+        self.session.expire_all()
+        original_memberships = self.session.exec(
+            select(UserWorkout).where(UserWorkout.workout_id == UUID(workout_id))
+        ).all()
+        self.assertEqual(
+            [(link.user_id, link.owner) for link in original_memberships],
+            [(original_user_id, True)],
+        )
 
     def test_cannot_report_owned_workout(self) -> None:
         with self.client() as client:
@@ -425,11 +583,127 @@ class WorkoutRouteTests(ApiTestCase):
         self.assertEqual(published_again.json()["published_at"], published_at)
         self.assertEqual(published_list.status_code, 200, published_list.text)
         self.assertEqual(published_list.json()[0]["id"], workout.json()["id"])
+        self.assertTrue(published_list.json()[0]["share_enabled"])
         self.assertEqual(published_list.json()[0]["published_at"], published_at)
         self.assertTrue(published_list.json()[0]["is_owner"])
         self.assertEqual(published_list.json()[0]["creator_name"], "API Test")
         self.assertEqual(published_list.json()[0]["exercise_names"], ["Social exercise"])
         self.assertEqual(user_list.status_code, 200, user_list.text)
+
+    def test_publish_and_unpublish_toggle_sharing_for_owner(self) -> None:
+        original_user_id = self.user_id
+        with self.client() as client:
+            workout = client.post(
+                "/workouts/",
+                json={"name": "Toggle publication"},
+            )
+            workout_id = workout.json()["id"]
+            published = client.post(f"/workouts/{workout_id}/publish")
+            share_status = client.get(f"/workouts/{workout_id}/share-code")
+            published_list = client.get("/workouts/published")
+            unpublished = client.post(f"/workouts/{workout_id}/unpublish")
+            share_after = client.get(f"/workouts/{workout_id}/share-code")
+            published_list_after = client.get("/workouts/published")
+            profile_after = client.get(f"/users/{original_user_id}/profile")
+
+            other_user = User(
+                email="unpublish-other@example.com",
+                name="Unpublish Other",
+                hashed_password="hash",
+            )
+            self.session.add(other_user)
+            self.session.commit()
+            self.user_id = other_user.id
+            forbidden = client.post(f"/workouts/{workout_id}/unpublish")
+
+        self.assertEqual(published.status_code, 200, published.text)
+        self.assertTrue(published.json()["is_published"])
+        self.assertIsNotNone(published.json()["published_at"])
+        self.assertTrue(share_status.json()["enabled"])
+        self.assertRegex(share_status.json()["share_code"], r"^[A-Z0-9]{6}$")
+        self.assertIn(workout_id, [item["id"] for item in published_list.json()])
+
+        self.assertEqual(unpublished.status_code, 200, unpublished.text)
+        self.assertFalse(unpublished.json()["is_published"])
+        self.assertIsNone(unpublished.json()["published_at"])
+        self.assertFalse(share_after.json()["enabled"])
+        self.assertIsNone(share_after.json()["share_code"])
+        self.assertNotIn(
+            workout_id,
+            [item["id"] for item in published_list_after.json()],
+        )
+        self.assertNotIn(
+            workout_id,
+            [item["id"] for item in profile_after.json()["published_workouts"]],
+        )
+        self.assertEqual(forbidden.status_code, 403)
+
+    def test_user_profile_shows_published_workouts_and_ratings(self) -> None:
+        original_user_id = self.user_id
+        with self.client() as client:
+            published = client.post(
+                "/workouts/",
+                json={"name": "Profile workout"},
+            )
+            published_id = published.json()["id"]
+            draft = client.post(
+                "/workouts/",
+                json={"name": "Private draft"},
+            )
+            client.post(f"/workouts/{published_id}/publish")
+
+            other_user = User(
+                email="profile-viewer@example.com",
+                name="Profile Viewer",
+                hashed_password="hash",
+            )
+            self.session.add(other_user)
+            self.session.commit()
+            self.user_id = other_user.id
+
+            author_profile = client.get(f"/users/{original_user_id}/profile")
+            viewer_profile = client.get(f"/users/{other_user.id}/profile")
+            rated = client.post(
+                f"/social/workouts/{published_id}/rate",
+                json={"rating": 5},
+            )
+            viewer_profile_after_rating = client.get(
+                f"/users/{other_user.id}/profile"
+            )
+            missing_profile = client.get(
+                "/users/00000000-0000-0000-0000-000000000000/profile"
+            )
+
+        self.assertEqual(author_profile.status_code, 200, author_profile.text)
+        self.assertEqual(author_profile.json()["name"], "API Test")
+        self.assertNotIn("email", author_profile.json())
+        self.assertEqual(
+            [item["id"] for item in author_profile.json()["published_workouts"]],
+            [published_id],
+        )
+        self.assertEqual(
+            author_profile.json()["published_workouts"][0]["created_by_id"],
+            str(original_user_id),
+        )
+        self.assertNotIn(
+            draft.json()["id"],
+            [item["id"] for item in author_profile.json()["published_workouts"]],
+        )
+        self.assertEqual(viewer_profile.json()["published_workouts"], [])
+        self.assertEqual(viewer_profile.json()["ratings"], [])
+        self.assertEqual(rated.status_code, 200, rated.text)
+        self.assertEqual(
+            viewer_profile_after_rating.json()["ratings"],
+            [
+                {
+                    "workout_id": published_id,
+                    "workout_name": "Profile workout",
+                    "rating": 5,
+                    "creator_name": "API Test",
+                }
+            ],
+        )
+        self.assertEqual(missing_profile.status_code, 404)
 
     def test_published_workout_is_viewable_and_loggable_by_another_user(self) -> None:
         with self.client() as client:

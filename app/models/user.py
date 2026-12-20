@@ -3,6 +3,8 @@ from uuid import UUID, uuid4
 
 from sqlmodel import Field, Relationship, SQLModel
 
+from app.models.workout import WorkoutRead
+
 if TYPE_CHECKING:
     from app.models.user_workout import UserWorkout
 
@@ -44,3 +46,17 @@ class UserNewUsername(SQLModel):
 class UserPasswordChange(SQLModel):
     current_password: str
     new_password: str
+
+
+class UserRatingRead(SQLModel):
+    workout_id: UUID
+    workout_name: str
+    rating: int
+    creator_name: str | None = None
+
+
+class UserProfileRead(SQLModel):
+    id: UUID
+    name: str
+    published_workouts: list[WorkoutRead]
+    ratings: list[UserRatingRead]

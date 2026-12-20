@@ -8,10 +8,10 @@ from app.models import (
     ContentReport,
     Exercise,
     ExercisePreference,
+    RefreshToken,
     User,
     UserCreate,
     UserFollow,
-    WeightEntry,
     Workout,
     WorkoutRating,
     WorkoutShare,
@@ -122,7 +122,7 @@ def delete_user_account(session: Session, user: User) -> None:
     for share in shares:
         session.delete(share)
 
-    for model in (WeightEntry, ExercisePreference):
+    for model in (ExercisePreference,):
         rows = session.exec(
             select(model).where(model.user_id == user.id)
         ).all()
@@ -134,6 +134,12 @@ def delete_user_account(session: Session, user: User) -> None:
     ).all()
     for report in reports:
         session.delete(report)
+
+    refresh_tokens = session.exec(
+        select(RefreshToken).where(RefreshToken.user_id == user.id)
+    ).all()
+    for refresh_token in refresh_tokens:
+        session.delete(refresh_token)
 
     session.delete(user)
     session.commit()

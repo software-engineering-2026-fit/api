@@ -51,12 +51,12 @@ class WorkoutDataIntegrityTests(unittest.TestCase):
             "exercises",
             "workout_exercises",
             "workout_session_log",
-            "weight_entries",
             "user_follows",
             "workout_ratings",
             "workout_shares",
             "content_reports",
             "exercise_preferences",
+            "refresh_tokens",
         }
         self.assertEqual(set(SQLModel.metadata.tables), expected_tables)
         expected_columns = {
@@ -74,6 +74,7 @@ class WorkoutDataIntegrityTests(unittest.TestCase):
                 "name",
                 "description",
                 "created_by_id",
+                "imported_from_id",
                 "is_published",
                 "is_official",
                 "is_flagged",
@@ -107,7 +108,6 @@ class WorkoutDataIntegrityTests(unittest.TestCase):
                 "exhaustion_level",
                 "timestamp",
             },
-            "weight_entries": {"id", "user_id", "weight", "recorded_at"},
             "user_follows": {"id", "follower_id", "followed_id"},
             "workout_ratings": {"id", "user_id", "workout_id", "rating"},
             "workout_shares": {"id", "owner_id", "workout_id", "shared_with_id"},
@@ -122,6 +122,14 @@ class WorkoutDataIntegrityTests(unittest.TestCase):
                 "created_at",
             },
             "exercise_preferences": {"id", "user_id", "exercise_id", "is_available"},
+            "refresh_tokens": {
+                "id",
+                "user_id",
+                "token_hash",
+                "expires_at",
+                "created_at",
+                "revoked_at",
+            },
         }
 
         inspector = inspect(self.engine)
@@ -155,6 +163,9 @@ class WorkoutDataIntegrityTests(unittest.TestCase):
             "workout_session_log": {
                 ("workout_session_id", "workout_session", "id"),
                 ("exercise_id", "exercises", "id"),
+            },
+            "refresh_tokens": {
+                ("user_id", "users", "id"),
             },
         }
         for table_name, expected in expected_foreign_keys.items():

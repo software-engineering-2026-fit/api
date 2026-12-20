@@ -17,12 +17,12 @@ from app.models import (
     User,
     UserFollow,
     UserWorkout,
-    WeightEntry,
     Workout,
     WorkoutExercise,
     WorkoutRating,
     WorkoutSessionLog,
 )
+from app.services.token_service import revoke_all_refresh_tokens
 from app.services.workout_service import (
     delete_workout,
     list_workout_exercises,
@@ -199,6 +199,16 @@ def admin_create_workout(
     )
     session.add(workout)
     session.flush()
+    code = workout_share_code(workout.id, name)
+    collision = session.exec(
+        select(Workout.id).where(
+            Workout.share_code == code,
+            Workout.id != workout.id,
+        )
+    ).first()
+    if collision is not None:
+        raise HTTPException(status_code=409, detail="Workout share code collision")
+    workout.share_code = code
     session.add(UserWorkout(user_id=current_user.id, workout_id=workout.id, owner=True))
     for exercise_id in exercise_ids:
         session.add(WorkoutExercise(workout_id=workout.id, exercise_id=exercise_id))
@@ -358,6 +368,8 @@ def admin_ban_user(
     user.ban_reason = reason if banned else None
     session.add(user)
     session.commit()
+    if banned:
+        revoke_all_refresh_tokens(session, user.id)
     return {
         "user_id": str(user_id),
         "is_banned": banned,
@@ -395,48 +407,22 @@ def promote_workout(
     workout.is_official = True
     workout.is_published = True
     workout.is_flagged = False
+    if workout.share_code is None:
+        code = workout_share_code(workout.id, workout.name)
+        collision = session.exec(
+            select(Workout.id).where(
+                Workout.share_code == code,
+                Workout.id != workout.id,
+            )
+        ).first()
+        if collision is not None:
+            raise HTTPException(status_code=409, detail="Workout share code collision")
+        workout.share_code = code
     if workout.published_at is None:
         workout.published_at = datetime.now(timezone.utc)
     session.add(workout)
     session.commit()
     return {"id": str(workout.id), "is_official": True}
-
-
-class WeightCreatePayload(WeightEntry):
-    pass
-
-
-class WeightRead(WeightEntry):
-    pass
-
-
-@router.get("/weight", response_model=list[WeightRead])
-def read_weights(
-    current_user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(get_session)],
-) -> list[WeightEntry]:
-    statement = (
-        select(WeightEntry)
-        .where(WeightEntry.user_id == current_user.id)
-        .order_by(WeightEntry.recorded_at.desc())
-    )
-    return list(session.exec(statement).all())
-
-
-@router.post("/weight", response_model=WeightRead, status_code=status.HTTP_201_CREATED)
-def add_weight(
-    payload: dict,
-    current_user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(get_session)],
-) -> WeightEntry:
-    weight = payload.get("weight")
-    if not isinstance(weight, (int, float)) or weight <= 0:
-        raise HTTPException(status_code=422, detail="Weight must be greater than zero")
-    entry = WeightEntry(user_id=current_user.id, weight=float(weight))
-    session.add(entry)
-    session.commit()
-    session.refresh(entry)
-    return entry
 
 
 @router.post("/follow/{user_id}", status_code=status.HTTP_201_CREATED)

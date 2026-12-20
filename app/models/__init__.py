@@ -3,6 +3,8 @@ from app.models.user import (
     User,
     UserCreate,
     UserPasswordChange,
+    UserProfileRead,
+    UserRatingRead,
     UserRead,
     UserNewUsername,
 )
@@ -31,11 +33,11 @@ from app.models.workout_session_log import (
     WorkoutSessionLogUpdate,
     WorkoutSessionRead,
 )
+from app.models.refresh_token import RefreshToken, RefreshTokenRequest
 from app.models.social import (
     ContentReport,
     ExercisePreference,
     UserFollow,
-    WeightEntry,
     WorkoutRating,
     WorkoutShare,
 )
@@ -49,6 +51,8 @@ __all__ = [
     "UserRead",
     "UserNewUsername",
     "UserPasswordChange",
+    "UserProfileRead",
+    "UserRatingRead",
     "Workout",
     "WorkoutExercise",
     "WorkoutExerciseCreate",
@@ -67,10 +71,11 @@ __all__ = [
     "WorkoutSessionLogCreate",
     "WorkoutSessionLogUpdate",
     "WorkoutSessionLogRead",
-    "WeightEntry",
     "UserFollow",
     "WorkoutRating",
     "WorkoutShare",
     "ContentReport",
     "ExercisePreference",
+    "RefreshToken",
+    "RefreshTokenRequest",
 ]

@@ -1,5 +1,8 @@
+import os
 import unittest
 from collections.abc import Iterator
+
+os.environ.setdefault("SECRET_KEY", "api-tests-only-secret-key-at-least-32-bytes")
 
 from fastapi.testclient import TestClient
 from sqlalchemy import event

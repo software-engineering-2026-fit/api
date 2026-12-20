@@ -5,19 +5,6 @@ from sqlalchemy import DateTime, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
-class WeightEntry(SQLModel, table=True):
-    __tablename__ = "weight_entries"
-
-    id: UUID = Field(default_factory=uuid4, primary_key=True)
-    user_id: UUID = Field(foreign_key="users.id", index=True, nullable=False, ondelete="CASCADE")
-    weight: float = Field(nullable=False)
-    recorded_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
-        nullable=False,
-        sa_type=DateTime(timezone=True),
-    )
-
-
 class UserFollow(SQLModel, table=True):
     __tablename__ = "user_follows"
     __table_args__ = (UniqueConstraint("follower_id", "followed_id", name="uq_user_follows"),)

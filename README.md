@@ -93,7 +93,8 @@ environment, and UAT requires participants and recorded feedback.
 | `POSTGRES_DB` | none in Compose | PostgreSQL database name. |
 | `SECRET_KEY` | none | Required secret used to sign and verify JWT access tokens. |
 | `JWT_ALGORITHM` | `HS256` | JWT signing and verification algorithm. |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access-token lifetime in minutes. |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `15` | Access-token lifetime in minutes. |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | `30` | Refresh-token lifetime in days. |
 
 `DATABASE_URL` is optional for local SQLite development. In Docker, Compose
 overrides it with a PostgreSQL connection to the `db` service.
@@ -106,7 +107,7 @@ tokens. The password token flow is `/auth/token`; use the user's email as the
 
 The API exposes these route groups:
 
-- `/auth` - register, obtain a bearer token, and read the current user
+- `/auth` - register, sign in, refresh/logout tokens, and read/update the current account
 - `/users` - list/read users and update the current user's name
 - `/exercises` - list/filter/create the shared exercise catalog
 - `/workouts` - create/list workouts and manage their exercises
@@ -135,10 +136,17 @@ secret with a long random value.
    }
    ```
 
-2. Request a token from `POST /auth/token` using form fields:
-   `username` (the user's email) and `password`.
+2. Request tokens from `POST /auth/token` using form fields:
+   `username` (the user's email) and `password`. The response contains a
+   short-lived `access_token`, a rotating `refresh_token`, `token_type`, and
+   `expires_in` in seconds.
 
-3. Send the returned token as `Authorization: Bearer <token>`.
+3. Send the access token as `Authorization: Bearer <token>`.
+
+4. Exchange a refresh token at `POST /auth/refresh` with
+   `{"refresh_token": "..."}`. Refresh tokens are single-use: the response
+   contains a new access token and a new refresh token. Revoke a refresh token
+   with `POST /auth/logout` using the same request body.
 
 The `/users`, `/exercises`, `/workouts`, `/workout-sessions`, and `/auth/me`
 endpoints require authentication.

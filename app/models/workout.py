@@ -20,12 +20,14 @@ class WorkoutRead(SQLModel):
     name: str
     description: str | None
     created_by_id: UUID | None
+    imported_from_id: UUID | None = None
     is_published: bool
     is_official: bool
     is_flagged: bool
     share_enabled: bool
     published_at: datetime | None
     is_owner: bool
+    is_member: bool = False
     creator_name: str | None
     exercise_names: list[str]
 
@@ -50,6 +52,7 @@ class Workout(SQLModel, table=True):
     name: str
     description: str | None = None
     created_by_id: UUID | None = Field(default=None, foreign_key="users.id", index=True)
+    imported_from_id: UUID | None = Field(default=None, index=True)
     is_published: bool = Field(default=False, nullable=False)
     is_official: bool = Field(default=False, nullable=False)
     is_flagged: bool = Field(default=False, nullable=False)

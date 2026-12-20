@@ -10,7 +10,6 @@ from app.auth.security import get_current_user
 from app.db.database import get_session
 from app.models import (
     User,
-    UserWorkout,
     Workout,
     WorkoutCreate,
     WorkoutExerciseCreate,
@@ -25,8 +24,10 @@ from app.models import (
 from app.services.exercise_service import get_exercise
 from app.services.workout_service import (
     add_exercise_to_workout,
+    build_workout_read,
     create_workout,
     delete_workout,
+    duplicate_workout_for_user,
     get_workout,
     get_workout_membership,
     list_workout_exercises,
@@ -46,7 +47,7 @@ def read_workouts(
     session: Annotated[Session, Depends(get_session)],
 ) -> list[WorkoutRead]:
     return [
-        _workout_read(session, workout, current_user.id)
+        build_workout_read(session, workout, current_user.id)
         for workout in list_workouts(session, current_user.id)
     ]
 
@@ -61,7 +62,7 @@ def read_published_workouts(
         ).order_by(Workout.name)
     ).all())
     return [
-        _workout_read(session, workout, current_user.id)
+        build_workout_read(session, workout, current_user.id)
         for workout in workouts
     ]
 
@@ -88,15 +89,19 @@ def import_workout(
             detail="Workout share code not found",
         )
 
-    if get_workout_membership(session, workout.id, current_user.id) is None:
-        session.add(UserWorkout(
-            user_id=current_user.id,
-            workout_id=workout.id,
-            owner=False,
-        ))
-        session.commit()
+    imported = duplicate_workout_for_user(session, workout, current_user.id)
+    return build_workout_read(session, imported, current_user.id)
 
-    return _workout_read(session, workout, current_user.id)
+
+@router.post("/{workout_id}/import", response_model=WorkoutRead)
+def import_workout_by_id(
+    workout_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> WorkoutRead:
+    workout = _get_accessible_workout_or_404(session, workout_id, current_user)
+    imported = duplicate_workout_for_user(session, workout, current_user.id)
+    return build_workout_read(session, imported, current_user.id)
 
 
 @router.get("/{workout_id}", response_model=WorkoutRead)
@@ -112,38 +117,7 @@ def read_workout(
         and not workout.is_official
     ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workout not found")
-    return _workout_read(session, workout, current_user.id)
-
-
-def _workout_read(session: Session, workout: Workout, user_id: UUID) -> WorkoutRead:
-    membership = get_workout_membership(session, workout.id, user_id)
-    creator_id = workout.created_by_id
-    if creator_id is None:
-        owner_membership = session.exec(
-            select(UserWorkout).where(
-                UserWorkout.workout_id == workout.id,
-                UserWorkout.owner == True,
-            )
-        ).first()
-        creator_id = owner_membership.user_id if owner_membership else None
-    creator = session.get(User, creator_id) if creator_id else None
-    return WorkoutRead(
-        id=workout.id,
-        name=workout.name,
-        description=workout.description,
-        created_by_id=workout.created_by_id,
-        is_published=workout.is_published,
-        is_official=workout.is_official,
-        is_flagged=workout.is_flagged,
-        share_enabled=workout.share_code is not None,
-        published_at=workout.published_at,
-        is_owner=membership is not None and membership.owner,
-        creator_name=creator.name if creator else None,
-        exercise_names=[
-            item.exercise.name
-            for item in list_workout_exercises(session, workout.id)
-        ],
-    )
+    return build_workout_read(session, workout, current_user.id)
 
 
 @router.post("/", response_model=Workout, status_code=status.HTTP_201_CREATED)
@@ -188,9 +162,21 @@ def publish_workout(
     session: Annotated[Session, Depends(get_session)],
 ) -> Workout:
     workout = _get_own_workout_or_404(session, workout_id, current_user)
-    if workout.published_at is None:
-        workout.published_at = datetime.now(timezone.utc)
-    workout.is_published = True
+    _enable_workout_sharing(session, workout)
+    session.add(workout)
+    session.commit()
+    session.refresh(workout)
+    return workout
+
+
+@router.post("/{workout_id}/unpublish", response_model=Workout)
+def unpublish_workout(
+    workout_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> Workout:
+    workout = _get_own_workout_or_404(session, workout_id, current_user)
+    _disable_workout_sharing(workout)
     session.add(workout)
     session.commit()
     session.refresh(workout)
@@ -231,14 +217,30 @@ def create_workout_share_code(
     return _set_workout_share_code(session, workout, True)
 
 
+def _enable_workout_sharing(session: Session, workout: Workout) -> None:
+    if workout.share_code is None:
+        code = workout_share_code(workout.id, workout.name)
+        _ensure_share_code_available(session, code, workout.id)
+        workout.share_code = code
+    if workout.published_at is None:
+        workout.published_at = datetime.now(timezone.utc)
+    workout.is_published = True
+
+
+def _disable_workout_sharing(workout: Workout) -> None:
+    workout.share_code = None
+    workout.is_published = False
+    workout.is_official = False
+    workout.published_at = None
+
+
 def _set_workout_share_code(
     session: Session, workout: Workout, enabled: bool
 ) -> WorkoutShareCodeRead:
     if enabled:
-        workout.share_code = workout_share_code(workout.id, workout.name)
-        _ensure_share_code_available(session, workout.share_code, workout.id)
+        _enable_workout_sharing(session, workout)
     else:
-        workout.share_code = None
+        _disable_workout_sharing(workout)
 
     session.add(workout)
     session.commit()

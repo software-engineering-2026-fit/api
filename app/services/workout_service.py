@@ -15,6 +15,7 @@ from app.models import (
     WorkoutExerciseCreate,
     WorkoutExerciseRead,
     WorkoutMemberRead,
+    WorkoutRead,
     WorkoutSession,
     WorkoutSessionCreate,
     WorkoutSessionLog,
@@ -42,6 +43,45 @@ def list_workouts(session: Session, user_id: UUID) -> list[Workout]:
         .distinct()
     )
     return list(session.exec(statement).all())
+
+
+def get_workout_creator_id(session: Session, workout: Workout) -> UUID | None:
+    if workout.created_by_id is not None:
+        return workout.created_by_id
+    owner_membership = session.exec(
+        select(UserWorkout).where(
+            UserWorkout.workout_id == workout.id,
+            UserWorkout.owner == True,
+        )
+    ).first()
+    return owner_membership.user_id if owner_membership else None
+
+
+def build_workout_read(
+    session: Session, workout: Workout, user_id: UUID
+) -> WorkoutRead:
+    membership = get_workout_membership(session, workout.id, user_id)
+    creator_id = get_workout_creator_id(session, workout)
+    creator = session.get(User, creator_id) if creator_id else None
+    return WorkoutRead(
+        id=workout.id,
+        name=workout.name,
+        description=workout.description,
+        created_by_id=creator_id,
+        imported_from_id=workout.imported_from_id,
+        is_published=workout.is_published,
+        is_official=workout.is_official,
+        is_flagged=workout.is_flagged,
+        share_enabled=workout.share_code is not None,
+        published_at=workout.published_at,
+        is_owner=membership is not None and membership.owner,
+        is_member=membership is not None,
+        creator_name=creator.name if creator else None,
+        exercise_names=[
+            item.exercise.name
+            for item in list_workout_exercises(session, workout.id)
+        ],
+    )
 
 
 def get_workout(session: Session, workout_id: UUID) -> Workout | None:
@@ -77,6 +117,36 @@ def list_workout_members(
         )
         for membership, user in rows
     ]
+
+
+def duplicate_workout_for_user(
+    session: Session, workout: Workout, user_id: UUID
+) -> Workout:
+    copy = Workout(
+        name=workout.name,
+        description=workout.description,
+        created_by_id=user_id,
+        imported_from_id=workout.id,
+    )
+    session.add(copy)
+    session.flush()
+    session.add(
+        UserWorkout(user_id=user_id, workout_id=copy.id, owner=True)
+    )
+    exercise_links = session.exec(
+        select(WorkoutExercise).where(WorkoutExercise.workout_id == workout.id)
+    ).all()
+    for link in exercise_links:
+        session.add(
+            WorkoutExercise(
+                workout_id=copy.id,
+                exercise_id=link.exercise_id,
+                description=link.description,
+            )
+        )
+    session.commit()
+    session.refresh(copy)
+    return copy
 
 
 def create_workout(

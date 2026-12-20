@@ -1,15 +1,19 @@
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlmodel import select
 
-from app.auth.security import hash_password, verify_password
+from app.auth.security import get_current_user, hash_password, verify_password
+from app.main import app
 from app.models import (
     Exercise,
+    RefreshToken,
     User,
     Workout,
     WorkoutSession,
     WorkoutSessionLog,
 )
+from app.services.token_service import hash_refresh_token
 from tests.api_test_case import ApiTestCase
 
 
@@ -78,6 +82,10 @@ class AccountRouteTests(ApiTestCase):
         self.session.commit()
 
         with self.client() as client:
+            login = client.post(
+                "/auth/token",
+                data={"username": user.email, "password": "old-password"},
+            )
             wrong = client.put(
                 "/auth/password",
                 json={
@@ -106,16 +114,175 @@ class AccountRouteTests(ApiTestCase):
                     "new_password": "new-password-123",
                 },
             )
+            old_refresh = client.post(
+                "/auth/refresh",
+                json={"refresh_token": login.json()["refresh_token"]},
+            )
+            new_refresh = client.post(
+                "/auth/refresh",
+                json={"refresh_token": changed.json()["refresh_token"]},
+            )
 
         self.assertEqual(wrong.status_code, 400)
         self.assertEqual(short.status_code, 422)
         self.assertEqual(same.status_code, 422)
+        self.assertEqual(login.status_code, 200, login.text)
         self.assertEqual(changed.status_code, 200, changed.text)
-        self.assertEqual(changed.json(), {"changed": True})
+        changed_body = changed.json()
+        self.assertTrue(changed_body["changed"])
+        self.assertEqual(changed_body["token_type"], "bearer")
+        self.assertGreater(changed_body["expires_in"], 0)
+        self.assertTrue(changed_body["access_token"])
+        self.assertTrue(changed_body["refresh_token"])
+        self.assertEqual(old_refresh.status_code, 401)
+        self.assertEqual(new_refresh.status_code, 200, new_refresh.text)
         self.session.expire_all()
         updated = self.session.get(User, self.user_id)
         self.assertTrue(verify_password("new-password-123", updated.hashed_password))
         self.assertFalse(verify_password("old-password", updated.hashed_password))
+
+    def test_refresh_tokens_rotate_revoke_and_authenticate(self) -> None:
+        user = self.session.get(User, self.user_id)
+        user.hashed_password = hash_password("login-password")
+        self.session.add(user)
+        self.session.commit()
+
+        saved_override = app.dependency_overrides.pop(get_current_user)
+        try:
+            with self.client() as client:
+                login = client.post(
+                    "/auth/token",
+                    data={"username": user.email, "password": "login-password"},
+                )
+                login_body = login.json()
+                access_headers = {
+                    "Authorization": f"Bearer {login_body['access_token']}"
+                }
+                current = client.get("/auth/me", headers=access_headers)
+                rotated = client.post(
+                    "/auth/refresh",
+                    json={"refresh_token": login_body["refresh_token"]},
+                )
+                rotated_body = rotated.json()
+                rotated_current = client.get(
+                    "/auth/me",
+                    headers={
+                        "Authorization": f"Bearer {rotated_body['access_token']}"
+                    },
+                )
+                reused = client.post(
+                    "/auth/refresh",
+                    json={"refresh_token": login_body["refresh_token"]},
+                )
+                logout = client.post(
+                    "/auth/logout",
+                    json={"refresh_token": rotated_body["refresh_token"]},
+                )
+                after_logout = client.post(
+                    "/auth/refresh",
+                    json={"refresh_token": rotated_body["refresh_token"]},
+                )
+        finally:
+            app.dependency_overrides[get_current_user] = saved_override
+
+        self.assertEqual(login.status_code, 200, login.text)
+        self.assertEqual(login_body["token_type"], "bearer")
+        self.assertGreater(login_body["expires_in"], 0)
+        self.assertTrue(login_body["access_token"])
+        self.assertTrue(login_body["refresh_token"])
+        self.assertEqual(current.status_code, 200)
+        self.assertEqual(current.json()["id"], str(self.user_id))
+        self.assertEqual(rotated.status_code, 200, rotated.text)
+        self.assertEqual(rotated_body["token_type"], "bearer")
+        self.assertNotEqual(
+            rotated_body["refresh_token"], login_body["refresh_token"]
+        )
+        self.assertEqual(rotated_current.status_code, 200)
+        self.assertEqual(reused.status_code, 401)
+        self.assertEqual(logout.status_code, 204, logout.text)
+        self.assertEqual(after_logout.status_code, 401)
+
+        self.session.expire_all()
+        stored_tokens = self.session.exec(select(RefreshToken)).all()
+        self.assertEqual(len(stored_tokens), 2)
+        self.assertTrue(all(token.revoked_at is not None for token in stored_tokens))
+        self.assertIn(
+            hash_refresh_token(login_body["refresh_token"]),
+            {token.token_hash for token in stored_tokens},
+        )
+        self.assertNotIn(
+            login_body["refresh_token"],
+            {token.token_hash for token in stored_tokens},
+        )
+        self.assertNotIn(
+            rotated_body["refresh_token"],
+            {token.token_hash for token in stored_tokens},
+        )
+
+    def test_expired_refresh_token_is_rejected(self) -> None:
+        user = self.session.get(User, self.user_id)
+        user.hashed_password = hash_password("login-password")
+        self.session.add(user)
+        self.session.commit()
+
+        with self.client() as client:
+            login = client.post(
+                "/auth/token",
+                data={"username": user.email, "password": "login-password"},
+            )
+            self.session.expire_all()
+            record = self.session.exec(select(RefreshToken)).one()
+            record.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+            self.session.add(record)
+            self.session.commit()
+            refreshed = client.post(
+                "/auth/refresh",
+                json={"refresh_token": login.json()["refresh_token"]},
+            )
+
+        self.assertEqual(login.status_code, 200, login.text)
+        self.assertEqual(refreshed.status_code, 401)
+
+    def test_banned_user_cannot_login_refresh_or_use_access_token(self) -> None:
+        user = self.session.get(User, self.user_id)
+        user.hashed_password = hash_password("login-password")
+        self.session.add(user)
+        self.session.commit()
+
+        saved_override = app.dependency_overrides.pop(get_current_user)
+        try:
+            with self.client() as client:
+                login = client.post(
+                    "/auth/token",
+                    data={"username": user.email, "password": "login-password"},
+                )
+                login_body = login.json()
+                banned_user = self.session.get(User, self.user_id)
+                banned_user.is_banned = True
+                banned_user.ban_reason = "Repeated abuse"
+                self.session.add(banned_user)
+                self.session.commit()
+                current = client.get(
+                    "/auth/me",
+                    headers={
+                        "Authorization": f"Bearer {login_body['access_token']}"
+                    },
+                )
+                refreshed = client.post(
+                    "/auth/refresh",
+                    json={"refresh_token": login_body["refresh_token"]},
+                )
+                relogin = client.post(
+                    "/auth/token",
+                    data={"username": user.email, "password": "login-password"},
+                )
+        finally:
+            app.dependency_overrides[get_current_user] = saved_override
+
+        self.assertEqual(login.status_code, 200, login.text)
+        self.assertEqual(current.status_code, 403)
+        self.assertEqual(refreshed.status_code, 401)
+        self.assertEqual(relogin.status_code, 403)
 
     def test_delete_account_removes_user_and_owned_data(self) -> None:
         other_user = User(
@@ -160,7 +327,6 @@ class AccountRouteTests(ApiTestCase):
                 f"/workout-sessions/{session_id}/logs",
                 json={"exercise_id": exercise_id, "reps": 5, "weight": 10},
             )
-            client.post("/social/weight", json={"weight": 80})
             client.post(f"/social/follow/{other_user_id}")
             deleted = client.delete("/auth/me")
 
