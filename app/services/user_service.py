@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlmodel import Session, select
 
 from app.auth.security import hash_password, verify_password
@@ -19,7 +19,7 @@ from app.models import (
 
 
 def list_users(session: Session) -> list[User]:
-    return list(session.exec(select(User)).all())
+    return list(session.exec(select(User).where(User.is_banned == False)).all())
 
 
 def get_user(session: Session, user_id: UUID) -> User | None:
@@ -28,8 +28,8 @@ def get_user(session: Session, user_id: UUID) -> User | None:
 
 def create_user(session: Session, user: UserCreate) -> User:
     db_user = User(
-        email=user.email,
-        name=user.name,
+        email=user.email.strip().lower(),
+        name=user.name.strip(),
         hashed_password=hash_password(user.password),
     )
     session.add(db_user)
@@ -41,7 +41,10 @@ def create_user(session: Session, user: UserCreate) -> User:
 def authenticate_user(
     session: Session, email: str, password: str
 ) -> User | None:
-    user = session.exec(select(User).where(User.email == email)).first()
+    normalized_email = email.strip().lower()
+    user = session.exec(
+        select(User).where(func.lower(User.email) == normalized_email)
+    ).first()
     if (
         user is None
         or not user.hashed_password

@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
+from app.auth.rate_limit import rate_limit
 from app.auth.security import get_current_user
 from app.db.database import get_session
 from app.models import (
@@ -19,7 +20,6 @@ from app.models import (
     WorkoutShareCodeImport,
     WorkoutShareCodeRead,
     WorkoutShareCodeUpdate,
-    WorkoutShare,
 )
 from app.services.exercise_service import get_exercise
 from app.services.workout_service import (
@@ -67,7 +67,11 @@ def read_published_workouts(
     ]
 
 
-@router.post("/import", response_model=WorkoutRead)
+@router.post(
+    "/import",
+    response_model=WorkoutRead,
+    dependencies=[Depends(rate_limit("workout_import", max_requests=15, window_seconds=60))],
+)
 def import_workout(
     payload: WorkoutShareCodeImport,
     current_user: Annotated[User, Depends(get_current_user)],
@@ -120,22 +124,23 @@ def read_workout(
     return build_workout_read(session, workout, current_user.id)
 
 
-@router.post("/", response_model=Workout, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=WorkoutRead, status_code=status.HTTP_201_CREATED)
 def add_workout(
     workout: WorkoutCreate,
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
-) -> Workout:
-    return create_workout(session, workout, current_user.id)
+) -> WorkoutRead:
+    created = create_workout(session, workout, current_user.id)
+    return build_workout_read(session, created, current_user.id)
 
 
-@router.patch("/{workout_id}", response_model=Workout)
+@router.patch("/{workout_id}", response_model=WorkoutRead)
 def edit_workout(
     workout_id: UUID,
     workout: WorkoutCreate,
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
-) -> Workout:
+) -> WorkoutRead:
     current = _get_own_workout_or_404(session, workout_id, current_user)
     if not workout.name.strip():
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Workout name is required")
@@ -143,7 +148,8 @@ def edit_workout(
         updated_code = workout_share_code(current.id, workout.name.strip())
         _ensure_share_code_available(session, updated_code, current.id)
         current.share_code = updated_code
-    return update_workout(session, current, workout)
+    updated = update_workout(session, current, workout)
+    return build_workout_read(session, updated, current_user.id)
 
 
 @router.delete("/{workout_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -155,32 +161,32 @@ def remove_workout(
     workout = _get_own_workout_or_404(session, workout_id, current_user)
     delete_workout(session, workout)
 
-@router.post("/{workout_id}/publish", response_model=Workout)
+@router.post("/{workout_id}/publish", response_model=WorkoutRead)
 def publish_workout(
     workout_id: UUID,
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
-) -> Workout:
+) -> WorkoutRead:
     workout = _get_own_workout_or_404(session, workout_id, current_user)
     _enable_workout_sharing(session, workout)
     session.add(workout)
     session.commit()
     session.refresh(workout)
-    return workout
+    return build_workout_read(session, workout, current_user.id)
 
 
-@router.post("/{workout_id}/unpublish", response_model=Workout)
+@router.post("/{workout_id}/unpublish", response_model=WorkoutRead)
 def unpublish_workout(
     workout_id: UUID,
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
-) -> Workout:
+) -> WorkoutRead:
     workout = _get_own_workout_or_404(session, workout_id, current_user)
     _disable_workout_sharing(workout)
     session.add(workout)
     session.commit()
     session.refresh(workout)
-    return workout
+    return build_workout_read(session, workout, current_user.id)
 
 
 @router.get("/{workout_id}/share-code", response_model=WorkoutShareCodeRead)
@@ -265,42 +271,6 @@ def _ensure_share_code_available(
             status_code=status.HTTP_409_CONFLICT,
             detail="This workout share code conflicts with another workout",
         )
-
-
-@router.post("/{workout_id}/share", response_model=list[WorkoutMemberRead])
-def share_workout(
-    workout_id: UUID,
-    payload: dict,
-    current_user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(get_session)],
-) -> list[WorkoutMemberRead]:
-    _get_own_workout_or_404(session, workout_id, current_user)
-    user_id = payload.get("user_id")
-    try:
-        shared_with_id = UUID(str(user_id))
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=422, detail="A valid user_id is required") from None
-    if session.get(User, shared_with_id) is None:
-        raise HTTPException(status_code=404, detail="User not found")
-    existing = session.exec(
-        select(WorkoutShare).where(
-            WorkoutShare.owner_id == current_user.id,
-            WorkoutShare.workout_id == workout_id,
-            WorkoutShare.shared_with_id == shared_with_id,
-        )
-    ).first()
-    if existing is None:
-        session.add(WorkoutShare(
-            owner_id=current_user.id,
-            workout_id=workout_id,
-            shared_with_id=shared_with_id,
-        ))
-    membership = get_workout_membership(session, workout_id, shared_with_id)
-    if membership is None:
-        from app.models import UserWorkout
-        session.add(UserWorkout(user_id=shared_with_id, workout_id=workout_id, owner=False))
-    session.commit()
-    return list_workout_members(session, workout_id)
 
 
 @router.get("/{workout_id}/users", response_model=list[WorkoutMemberRead])

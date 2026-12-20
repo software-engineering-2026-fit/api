@@ -112,7 +112,6 @@ def list_workout_members(
         WorkoutMemberRead(
             user_id=user.id,
             name=user.name,
-            email=user.email,
             owner=membership.owner,
         )
         for membership, user in rows

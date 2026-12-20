@@ -9,6 +9,7 @@ from sqlalchemy import event
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
+from app.auth.rate_limit import reset_rate_limits
 from app.auth.security import get_current_user
 from app.db.database import get_session
 from app.main import app
@@ -17,6 +18,7 @@ from app.models import User
 
 class ApiTestCase(unittest.TestCase):
     def setUp(self) -> None:
+        reset_rate_limits()
         self.engine = create_engine(
             "sqlite://",
             connect_args={"check_same_thread": False},

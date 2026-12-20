@@ -35,5 +35,4 @@ class UserWorkout(SQLModel, table=True):
 class WorkoutMemberRead(SQLModel):
     user_id: UUID
     name: str
-    email: str
     owner: bool

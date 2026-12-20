@@ -10,8 +10,8 @@ from app.models import (
     User,
     UserNewUsername,
     UserProfileRead,
+    UserPublicRead,
     UserRatingRead,
-    UserRead,
     Workout,
     WorkoutRating,
 )
@@ -24,7 +24,7 @@ from app.services.workout_service import (
 router = APIRouter(prefix="/users", tags=["users"])
 
 
-@router.get("/", response_model=list[UserRead])
+@router.get("/", response_model=list[UserPublicRead])
 def read_users(
     _: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
@@ -32,14 +32,14 @@ def read_users(
     return list_users(session)
 
 
-@router.get("/{user_id}", response_model=UserRead)
+@router.get("/{user_id}", response_model=UserPublicRead)
 def read_user(
     user_id: UUID,
     _: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
 ) -> User:
     user = get_user(session, user_id)
-    if user is None:
+    if user is None or user.is_banned:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found",

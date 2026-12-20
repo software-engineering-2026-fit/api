@@ -473,7 +473,7 @@ def rate_workout(
     session: Annotated[Session, Depends(get_session)],
 ) -> dict:
     rating = payload.get("rating")
-    if not isinstance(rating, int) or rating < 1 or rating > 5:
+    if isinstance(rating, bool) or not isinstance(rating, int) or rating < 1 or rating > 5:
         raise HTTPException(status_code=422, detail="Rating must be between 1 and 5")
     workout = session.get(Workout, workout_id)
     if workout is None or (not workout.is_published and not workout.is_official):
@@ -510,6 +510,52 @@ def report_content(
         content_uuid = UUID(content_id)
     except ValueError:
         raise HTTPException(status_code=422, detail="Invalid content_id") from None
+
+    if content_type == "exercise":
+        item = session.get(Exercise, content_uuid)
+        if item is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exercise not found")
+        if item.is_official:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Official exercises cannot be reported",
+            )
+        item.is_flagged = True
+        session.add(item)
+    elif content_type == "workout":
+        item = session.get(Workout, content_uuid)
+        if item is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workout not found")
+        membership = session.exec(
+            select(UserWorkout).where(
+                UserWorkout.workout_id == content_uuid,
+                UserWorkout.user_id == current_user.id,
+            )
+        ).first()
+        if item.created_by_id == current_user.id or (membership is not None and membership.owner):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You cannot report your own workout",
+            )
+        if not item.is_published and not item.is_official and membership is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workout not found")
+        if item.is_official:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Official workouts cannot be reported",
+            )
+        item.is_flagged = True
+        session.add(item)
+    elif content_type == "user":
+        if content_uuid == current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You cannot report your own account",
+            )
+        target_user = session.get(User, content_uuid)
+        if target_user is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
     report = ContentReport(
         reporter_id=current_user.id,
         content_type=content_type,
@@ -517,28 +563,6 @@ def report_content(
         reason=reason,
     )
     session.add(report)
-    if content_type == "exercise":
-        item = session.get(Exercise, content_uuid)
-        if item:
-            item.is_flagged = True
-            session.add(item)
-    elif content_type == "workout":
-        item = session.get(Workout, content_uuid)
-        if item:
-            membership = session.exec(
-                select(UserWorkout).where(
-                    UserWorkout.workout_id == content_uuid,
-                    UserWorkout.user_id == current_user.id,
-                    UserWorkout.owner == True,
-                )
-            ).first()
-            if item.created_by_id == current_user.id or membership is not None:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="You cannot report your own workout",
-                )
-            item.is_flagged = True
-            session.add(item)
     session.commit()
     session.refresh(report)
     return {"id": str(report.id), "resolved": False}

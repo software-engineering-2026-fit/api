@@ -39,6 +39,11 @@ class UserRead(SQLModel):
     is_admin: bool
     is_banned: bool = False
 
+
+class UserPublicRead(SQLModel):
+    id: UUID
+    name: str
+
 class UserNewUsername(SQLModel):
     new_username: str
 
