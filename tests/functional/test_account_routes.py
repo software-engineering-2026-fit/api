@@ -1,4 +1,15 @@
-from app.models import User
+from uuid import UUID
+
+from sqlmodel import select
+
+from app.auth.security import hash_password, verify_password
+from app.models import (
+    Exercise,
+    User,
+    Workout,
+    WorkoutSession,
+    WorkoutSessionLog,
+)
 from tests.api_test_case import ApiTestCase
 
 
@@ -59,3 +70,111 @@ class AccountRouteTests(ApiTestCase):
             response.json()["detail"],
             "A user with this email already exists",
         )
+
+    def test_change_password_requires_correct_current_password(self) -> None:
+        user = self.session.get(User, self.user_id)
+        user.hashed_password = hash_password("old-password")
+        self.session.add(user)
+        self.session.commit()
+
+        with self.client() as client:
+            wrong = client.put(
+                "/auth/password",
+                json={
+                    "current_password": "incorrect-password",
+                    "new_password": "new-password-123",
+                },
+            )
+            short = client.put(
+                "/auth/password",
+                json={
+                    "current_password": "old-password",
+                    "new_password": "short",
+                },
+            )
+            same = client.put(
+                "/auth/password",
+                json={
+                    "current_password": "old-password",
+                    "new_password": "old-password",
+                },
+            )
+            changed = client.put(
+                "/auth/password",
+                json={
+                    "current_password": "old-password",
+                    "new_password": "new-password-123",
+                },
+            )
+
+        self.assertEqual(wrong.status_code, 400)
+        self.assertEqual(short.status_code, 422)
+        self.assertEqual(same.status_code, 422)
+        self.assertEqual(changed.status_code, 200, changed.text)
+        self.assertEqual(changed.json(), {"changed": True})
+        self.session.expire_all()
+        updated = self.session.get(User, self.user_id)
+        self.assertTrue(verify_password("new-password-123", updated.hashed_password))
+        self.assertFalse(verify_password("old-password", updated.hashed_password))
+
+    def test_delete_account_removes_user_and_owned_data(self) -> None:
+        other_user = User(
+            email="other-delete-test@example.com",
+            name="Other User",
+            hashed_password="hash",
+        )
+        self.session.add(other_user)
+        self.session.commit()
+        other_user_id = other_user.id
+        official_workout = Workout(
+            name="Official retention plan",
+            created_by_id=self.user_id,
+            is_official=True,
+            is_published=True,
+        )
+        self.session.add(official_workout)
+        self.session.commit()
+        official_workout_id = official_workout.id
+
+        with self.client() as client:
+            exercise = client.post(
+                "/exercises/",
+                json={"name": "Custom exercise"},
+            )
+            exercise_id = exercise.json()["id"]
+            workout = client.post(
+                "/workouts/",
+                json={"name": "Owned workout"},
+            )
+            workout_id = workout.json()["id"]
+            client.post(
+                f"/workouts/{workout_id}/exercises",
+                json={"exercise_id": exercise_id},
+            )
+            workout_session = client.post(
+                "/workout-sessions/",
+                json={"workout_id": workout_id},
+            )
+            session_id = workout_session.json()["id"]
+            client.post(
+                f"/workout-sessions/{session_id}/logs",
+                json={"exercise_id": exercise_id, "reps": 5, "weight": 10},
+            )
+            client.post("/social/weight", json={"weight": 80})
+            client.post(f"/social/follow/{other_user_id}")
+            deleted = client.delete("/auth/me")
+
+        self.assertEqual(deleted.status_code, 204, deleted.text)
+        self.session.expire_all()
+        self.assertIsNone(self.session.get(User, self.user_id))
+        self.assertIsNotNone(self.session.get(User, other_user_id))
+        self.assertIsNone(self.session.get(Workout, UUID(workout_id)))
+        self.assertIsNone(self.session.get(WorkoutSession, UUID(session_id)))
+        remaining_logs = self.session.exec(select(WorkoutSessionLog)).all()
+        self.assertEqual(remaining_logs, [])
+        remaining_exercise = self.session.get(Exercise, UUID(exercise_id))
+        self.assertIsNotNone(remaining_exercise)
+        self.assertIsNone(remaining_exercise.created_by_id)
+        retained_workout = self.session.get(Workout, official_workout_id)
+        self.assertIsNotNone(retained_workout)
+        self.assertIsNone(retained_workout.created_by_id)

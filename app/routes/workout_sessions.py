@@ -15,6 +15,7 @@ from app.models import (
     WorkoutSessionLogRead,
     WorkoutSessionLogUpdate,
     WorkoutSessionRead,
+    UserWorkout,
 )
 from app.services.workout_service import (
     create_workout_session,
@@ -55,7 +56,18 @@ def add_workout_session(
 ) -> WorkoutSessionRead:
     workout = get_workout(session, data.workout_id)
     membership = get_workout_membership(session, data.workout_id, current_user.id)
-    if workout is None or membership is None:
+    if workout is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workout not found")
+    if membership is None and (workout.is_published or workout.is_official):
+        membership = UserWorkout(
+            user_id=current_user.id,
+            workout_id=workout.id,
+            owner=False,
+        )
+        session.add(membership)
+        session.commit()
+        session.refresh(membership)
+    if membership is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workout not found")
     workout_session = create_workout_session(session, membership.id, data)
     return _read_session(session, workout_session)

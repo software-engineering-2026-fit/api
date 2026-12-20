@@ -8,10 +8,16 @@ from sqlmodel import Session
 from app.auth.security import (
     create_access_token,
     get_current_user,
+    verify_password,
 )
 from app.db.database import get_session
-from app.models import User, UserCreate, UserRead
-from app.services.user_service import authenticate_user, create_user
+from app.models import User, UserCreate, UserPasswordChange, UserRead
+from app.services.user_service import (
+    authenticate_user,
+    create_user,
+    delete_user_account,
+    update_user_password,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -62,3 +68,36 @@ def read_current_user(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> User:
     return current_user
+
+
+@router.put("/password")
+def change_password(
+    payload: UserPasswordChange,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> dict[str, bool]:
+    if not verify_password(payload.current_password, current_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+    if len(payload.new_password) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="New password must be at least 8 characters",
+        )
+    if payload.new_password == payload.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="New password must be different from the current password",
+        )
+    update_user_password(session, current_user, payload.new_password)
+    return {"changed": True}
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+def delete_current_user(
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> None:
+    delete_user_account(session, current_user)

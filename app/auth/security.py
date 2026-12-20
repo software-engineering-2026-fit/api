@@ -67,4 +67,9 @@ def get_current_user(
     user = session.get(User, user_id)
     if user is None:
         raise credentials_exception
+    if user.is_banned:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been banned",
+        )
     return user

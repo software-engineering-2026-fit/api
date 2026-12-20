@@ -1,6 +1,8 @@
+from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
+from sqlalchemy import DateTime
 from sqlmodel import Field, Relationship, SQLModel
 
 if TYPE_CHECKING:
@@ -13,12 +15,50 @@ class WorkoutCreate(SQLModel):
     description: str | None = None
 
 
+class WorkoutRead(SQLModel):
+    id: UUID
+    name: str
+    description: str | None
+    created_by_id: UUID | None
+    is_published: bool
+    is_official: bool
+    is_flagged: bool
+    share_enabled: bool
+    published_at: datetime | None
+    is_owner: bool
+    creator_name: str | None
+    exercise_names: list[str]
+
+
+class WorkoutShareCodeImport(SQLModel):
+    share_code: str
+
+
+class WorkoutShareCodeRead(SQLModel):
+    enabled: bool
+    share_code: str | None
+
+
+class WorkoutShareCodeUpdate(SQLModel):
+    enabled: bool
+
+
 class Workout(SQLModel, table=True):
     __tablename__ = "workouts"
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     name: str
     description: str | None = None
+    created_by_id: UUID | None = Field(default=None, foreign_key="users.id", index=True)
+    is_published: bool = Field(default=False, nullable=False)
+    is_official: bool = Field(default=False, nullable=False)
+    is_flagged: bool = Field(default=False, nullable=False)
+    share_code: str | None = Field(default=None, max_length=6, unique=True, index=True)
+    published_at: datetime | None = Field(
+        default=None,
+        nullable=True,
+        sa_type=DateTime(timezone=True),
+    )
 
     user_links: list["UserWorkout"] = Relationship(
         back_populates="workout",

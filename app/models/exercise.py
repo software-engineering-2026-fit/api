@@ -20,6 +20,9 @@ class Exercise(ExerciseBase, table=True):
     __tablename__ = "exercises"
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
+    created_by_id: UUID | None = Field(default=None, foreign_key="users.id", index=True)
+    is_official: bool = Field(default=False, nullable=False)
+    is_flagged: bool = Field(default=False, nullable=False)
     workout_links: list["WorkoutExercise"] = Relationship(back_populates="exercise")
     session_logs: list["WorkoutSessionLog"] = Relationship(back_populates="exercise")
 
@@ -32,3 +35,6 @@ class ExerciseCreate(ExerciseBase):
 # API response for reading an exercise
 class ExerciseRead(ExerciseBase):
     id: UUID
+    created_by_id: UUID | None
+    is_official: bool
+    is_flagged: bool

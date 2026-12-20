@@ -6,6 +6,7 @@ from app.routes.exercises import router as exercises_router
 from app.routes.users import router as users_router
 from app.routes.workouts import router as workouts_router
 from app.routes.workout_sessions import router as workout_sessions_router
+from app.routes.social import router as social_router
 
 
 app = FastAPI()
@@ -26,6 +27,7 @@ app.include_router(workouts_router)
 app.include_router(workout_sessions_router)
 app.include_router(auth_router)
 app.include_router(exercises_router)
+app.include_router(social_router)
 
 
 @app.get("/")

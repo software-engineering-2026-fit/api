@@ -50,7 +50,13 @@ def read_exercise(
 @router.post("/", response_model=ExerciseRead, status_code=status.HTTP_201_CREATED)
 def add_exercise(
     exercise: ExerciseCreate,
-    _: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
 ) -> Exercise:
-    return create_exercise(session, exercise)
+    item = create_exercise(session, exercise)
+    item.created_by_id = current_user.id
+    item.is_official = False
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    return item

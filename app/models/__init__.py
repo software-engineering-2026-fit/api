@@ -1,6 +1,19 @@
 from app.models.exercise import Exercise, ExerciseCreate, ExerciseRead
-from app.models.user import User, UserCreate, UserRead, UserNewUsername
-from app.models.workout import Workout, WorkoutCreate
+from app.models.user import (
+    User,
+    UserCreate,
+    UserPasswordChange,
+    UserRead,
+    UserNewUsername,
+)
+from app.models.workout import (
+    Workout,
+    WorkoutCreate,
+    WorkoutRead,
+    WorkoutShareCodeImport,
+    WorkoutShareCodeRead,
+    WorkoutShareCodeUpdate,
+)
 from app.models.workout_exercise import (
     WorkoutExercise,
     WorkoutExerciseCreate,
@@ -18,6 +31,14 @@ from app.models.workout_session_log import (
     WorkoutSessionLogUpdate,
     WorkoutSessionRead,
 )
+from app.models.social import (
+    ContentReport,
+    ExercisePreference,
+    UserFollow,
+    WeightEntry,
+    WorkoutRating,
+    WorkoutShare,
+)
 
 __all__ = [
     "Exercise",
@@ -27,11 +48,16 @@ __all__ = [
     "UserCreate",
     "UserRead",
     "UserNewUsername",
+    "UserPasswordChange",
     "Workout",
     "WorkoutExercise",
     "WorkoutExerciseCreate",
     "WorkoutExerciseRead",
     "WorkoutCreate",
+    "WorkoutRead",
+    "WorkoutShareCodeImport",
+    "WorkoutShareCodeRead",
+    "WorkoutShareCodeUpdate",
     "UserWorkout",
     "WorkoutMemberRead",
     "WorkoutSession",
@@ -41,4 +67,10 @@ __all__ = [
     "WorkoutSessionLogCreate",
     "WorkoutSessionLogUpdate",
     "WorkoutSessionLogRead",
+    "WeightEntry",
+    "UserFollow",
+    "WorkoutRating",
+    "WorkoutShare",
+    "ContentReport",
+    "ExercisePreference",
 ]

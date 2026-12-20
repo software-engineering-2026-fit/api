@@ -51,11 +51,35 @@ class WorkoutDataIntegrityTests(unittest.TestCase):
             "exercises",
             "workout_exercises",
             "workout_session_log",
+            "weight_entries",
+            "user_follows",
+            "workout_ratings",
+            "workout_shares",
+            "content_reports",
+            "exercise_preferences",
         }
         self.assertEqual(set(SQLModel.metadata.tables), expected_tables)
         expected_columns = {
-            "users": {"id", "email", "name", "hashed_password", "is_admin"},
-            "workouts": {"id", "name", "description"},
+            "users": {
+                "id",
+                "email",
+                "name",
+                "hashed_password",
+                "is_admin",
+                "is_banned",
+                "ban_reason",
+            },
+            "workouts": {
+                "id",
+                "name",
+                "description",
+                "created_by_id",
+                "is_published",
+                "is_official",
+                "is_flagged",
+                "share_code",
+                "published_at",
+            },
             "user_workouts": {"id", "user_id", "workout_id", "owner"},
             "workout_session": {"id", "user_workout_id", "date", "ended_at"},
             "exercises": {
@@ -64,6 +88,9 @@ class WorkoutDataIntegrityTests(unittest.TestCase):
                 "description",
                 "muscle_group",
                 "equipment",
+                "created_by_id",
+                "is_official",
+                "is_flagged",
             },
             "workout_exercises": {
                 "id",
@@ -80,6 +107,21 @@ class WorkoutDataIntegrityTests(unittest.TestCase):
                 "exhaustion_level",
                 "timestamp",
             },
+            "weight_entries": {"id", "user_id", "weight", "recorded_at"},
+            "user_follows": {"id", "follower_id", "followed_id"},
+            "workout_ratings": {"id", "user_id", "workout_id", "rating"},
+            "workout_shares": {"id", "owner_id", "workout_id", "shared_with_id"},
+            "content_reports": {
+                "id",
+                "reporter_id",
+                "content_type",
+                "content_id",
+                "reason",
+                "resolved",
+                "status",
+                "created_at",
+            },
+            "exercise_preferences": {"id", "user_id", "exercise_id", "is_available"},
         }
 
         inspector = inspect(self.engine)

@@ -1,9 +1,21 @@
-from app.models.user import UserCreate
+from uuid import UUID
+
+from sqlalchemy import or_
 from sqlmodel import Session, select
 
-from app.models import User
 from app.auth.security import hash_password, verify_password
-from uuid import UUID
+from app.models import (
+    ContentReport,
+    Exercise,
+    ExercisePreference,
+    User,
+    UserCreate,
+    UserFollow,
+    WeightEntry,
+    Workout,
+    WorkoutRating,
+    WorkoutShare,
+)
 
 
 def list_users(session: Session) -> list[User]:
@@ -48,3 +60,80 @@ def update_user_name(session: Session, user_id: UUID, new_name: str) -> User | N
     session.commit()
     session.refresh(user)
     return user
+
+
+def update_user_password(session: Session, user: User, new_password: str) -> User:
+    stored_user = session.get(User, user.id)
+    target = stored_user if stored_user is not None else user
+    target.hashed_password = hash_password(new_password)
+    session.add(target)
+    session.commit()
+    session.refresh(target)
+    return target
+
+
+def delete_user_account(session: Session, user: User) -> None:
+    target = session.get(User, user.id)
+    if target is None:
+        return
+    user = target
+    workouts = session.exec(
+        select(Workout).where(Workout.created_by_id == user.id)
+    ).all()
+    for workout in workouts:
+        if workout.is_official:
+            workout.created_by_id = None
+            session.add(workout)
+        else:
+            session.delete(workout)
+
+    exercises = session.exec(
+        select(Exercise).where(Exercise.created_by_id == user.id)
+    ).all()
+    for exercise in exercises:
+        exercise.created_by_id = None
+        session.add(exercise)
+
+    follows = session.exec(
+        select(UserFollow).where(
+            or_(
+                UserFollow.follower_id == user.id,
+                UserFollow.followed_id == user.id,
+            )
+        )
+    ).all()
+    for follow in follows:
+        session.delete(follow)
+
+    ratings = session.exec(
+        select(WorkoutRating).where(WorkoutRating.user_id == user.id)
+    ).all()
+    for rating in ratings:
+        session.delete(rating)
+
+    shares = session.exec(
+        select(WorkoutShare).where(
+            or_(
+                WorkoutShare.owner_id == user.id,
+                WorkoutShare.shared_with_id == user.id,
+            )
+        )
+    ).all()
+    for share in shares:
+        session.delete(share)
+
+    for model in (WeightEntry, ExercisePreference):
+        rows = session.exec(
+            select(model).where(model.user_id == user.id)
+        ).all()
+        for row in rows:
+            session.delete(row)
+
+    reports = session.exec(
+        select(ContentReport).where(ContentReport.reporter_id == user.id)
+    ).all()
+    for report in reports:
+        session.delete(report)
+
+    session.delete(user)
+    session.commit()

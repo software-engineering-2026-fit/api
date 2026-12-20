@@ -38,7 +38,6 @@ def read_user(
 @router.put("/edit/username", response_model=UserNewUsername)
 def update_username(
     new_username: str,
-    _: Annotated[User, Depends(get_current_user)],
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
 ) -> UserNewUsername:

@@ -1,3 +1,4 @@
+import hashlib
 from uuid import UUID
 
 from datetime import datetime, timezone
@@ -21,6 +22,16 @@ from app.models import (
     WorkoutSessionLogRead,
     WorkoutSessionLogUpdate,
 )
+
+def workout_share_code(workout_id: UUID, workout_name: str) -> str:
+    alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    digest = hashlib.sha256(f"{workout_id}:{workout_name}".encode("utf-8")).digest()
+    value = int.from_bytes(digest[:8], "big") % (len(alphabet) ** 6)
+    code = []
+    for _ in range(6):
+        value, remainder = divmod(value, len(alphabet))
+        code.append(alphabet[remainder])
+    return "".join(reversed(code))
 
 
 def list_workouts(session: Session, user_id: UUID) -> list[Workout]:
@@ -74,6 +85,7 @@ def create_workout(
     workout = Workout(
         name=workout_data.name,
         description=workout_data.description,
+        created_by_id=user_id,
     )
     session.add(workout)
     session.flush()
@@ -83,6 +95,24 @@ def create_workout(
     session.commit()
     session.refresh(workout)
     return workout
+
+
+def update_workout(
+    session: Session,
+    workout: Workout,
+    workout_data: WorkoutCreate,
+) -> Workout:
+    workout.name = workout_data.name.strip()
+    workout.description = workout_data.description
+    session.add(workout)
+    session.commit()
+    session.refresh(workout)
+    return workout
+
+
+def delete_workout(session: Session, workout: Workout) -> None:
+    session.delete(workout)
+    session.commit()
 
 
 def list_workout_exercises(

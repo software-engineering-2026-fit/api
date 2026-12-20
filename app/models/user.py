@@ -15,6 +15,8 @@ class User(SQLModel, table=True):
     name: str
     hashed_password: str
     is_admin: bool = Field(default=False, nullable=False)
+    is_banned: bool = Field(default=False, nullable=False)
+    ban_reason: str | None = Field(default=None, nullable=True)
 
     workout_links: list["UserWorkout"] = Relationship(
         back_populates="user",
@@ -33,6 +35,12 @@ class UserRead(SQLModel):
     email: str
     name: str
     is_admin: bool
+    is_banned: bool = False
 
 class UserNewUsername(SQLModel):
     new_username: str
+
+
+class UserPasswordChange(SQLModel):
+    current_password: str
+    new_password: str
