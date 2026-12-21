@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 from uuid import UUID, uuid4
 
 from sqlmodel import Field, Relationship, SQLModel, UniqueConstraint
@@ -19,13 +19,17 @@ class UserWorkout(SQLModel, table=True):
     user_id: UUID = Field(
         foreign_key="users.id", index=True, nullable=False, ondelete="CASCADE"
     )
-    workout_id: UUID = Field(
-        foreign_key="workouts.id", index=True, nullable=False, ondelete="CASCADE"
+    workout_id: UUID | None = Field(
+        default=None,
+        foreign_key="workouts.id",
+        index=True,
+        nullable=True,
+        ondelete="SET NULL",
     )
     owner: bool = Field(default=False, nullable=False)
 
     user: "User" = Relationship(back_populates="workout_links")
-    workout: "Workout" = Relationship(back_populates="user_links")
+    workout: Optional["Workout"] = Relationship(back_populates="user_links")
     sessions: list["WorkoutSession"] = Relationship(
         back_populates="user_workout",
         sa_relationship_kwargs={"cascade": "all, delete-orphan", "passive_deletes": True},

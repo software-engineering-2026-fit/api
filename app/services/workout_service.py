@@ -3,7 +3,7 @@ from uuid import UUID
 
 from datetime import datetime, timezone
 
-from sqlmodel import Session, select
+from sqlmodel import Session, select, update
 
 from app.models import (
     Exercise,
@@ -23,6 +23,9 @@ from app.models import (
     WorkoutSessionLogRead,
     WorkoutSessionLogUpdate,
 )
+
+from app.services.exercise_service import build_exercise_read
+
 
 def workout_share_code(workout_id: UUID, workout_name: str) -> str:
     alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -63,15 +66,24 @@ def build_workout_read(
     membership = get_workout_membership(session, workout.id, user_id)
     creator_id = get_workout_creator_id(session, workout)
     creator = session.get(User, creator_id) if creator_id else None
+    imported_from_id: UUID | None = None
+    if workout.imported_from_id is not None:
+        original = session.get(Workout, workout.imported_from_id)
+        if original is not None and (
+            original.is_published
+            or original.is_official
+            or get_workout_membership(session, original.id, user_id) is not None
+        ):
+            imported_from_id = workout.imported_from_id
     return WorkoutRead(
         id=workout.id,
         name=workout.name,
         description=workout.description,
         created_by_id=creator_id,
-        imported_from_id=workout.imported_from_id,
+        imported_from_id=imported_from_id,
         is_published=workout.is_published,
         is_official=workout.is_official,
-        is_flagged=workout.is_flagged,
+        is_flagged=None,
         share_enabled=workout.share_code is not None,
         published_at=workout.published_at,
         is_owner=membership is not None and membership.owner,
@@ -79,7 +91,7 @@ def build_workout_read(
         creator_name=creator.name if creator else None,
         exercise_names=[
             item.exercise.name
-            for item in list_workout_exercises(session, workout.id)
+            for item in list_workout_exercises(session, workout.id, user_id)
         ],
     )
 
@@ -105,7 +117,10 @@ def list_workout_members(
     rows = session.exec(
         select(UserWorkout, User)
         .join(User, User.id == UserWorkout.user_id)
-        .where(UserWorkout.workout_id == workout_id)
+        .where(
+            UserWorkout.workout_id == workout_id,
+            UserWorkout.owner == True,
+        )
         .order_by(User.name)
     ).all()
     return [
@@ -180,12 +195,29 @@ def update_workout(
 
 
 def delete_workout(session: Session, workout: Workout) -> None:
+    membership_ids = list(
+        session.exec(
+            select(UserWorkout.id).where(UserWorkout.workout_id == workout.id)
+        ).all()
+    )
+    if membership_ids:
+        session.exec(
+            update(WorkoutSession)
+            .where(WorkoutSession.user_workout_id.in_(membership_ids))
+            .values(workout_name_snapshot=workout.name)
+        )
+        session.exec(
+            update(UserWorkout)
+            .where(UserWorkout.id.in_(membership_ids))
+            .values(workout_id=None)
+        )
+    session.flush()
     session.delete(workout)
     session.commit()
 
 
 def list_workout_exercises(
-    session: Session, workout_id: UUID
+    session: Session, workout_id: UUID, viewer_user_id: UUID | None = None
 ) -> list[WorkoutExerciseRead]:
     rows = session.exec(
         select(WorkoutExercise, Exercise)
@@ -194,7 +226,10 @@ def list_workout_exercises(
         .order_by(Exercise.name)
     ).all()
     return [
-        WorkoutExerciseRead(exercise=exercise, description=link.description)
+        WorkoutExerciseRead(
+            exercise=build_exercise_read(exercise, viewer_user_id),
+            description=link.description,
+        )
         for link, exercise in rows
     ]
 
@@ -236,11 +271,15 @@ def remove_exercise_from_workout(
 
 
 def create_workout_session(
-    session: Session, user_workout_id: UUID, data: WorkoutSessionCreate
+    session: Session,
+    user_workout_id: UUID,
+    data: WorkoutSessionCreate,
+    workout_name: str | None = None,
 ) -> WorkoutSession:
     workout_session = WorkoutSession(
         user_workout_id=user_workout_id,
         date=data.date,
+        workout_name_snapshot=workout_name,
     )
     session.add(workout_session)
     session.commit()
@@ -368,6 +407,6 @@ def get_workout_for_session(
     session: Session, workout_session: WorkoutSession
 ) -> Workout | None:
     membership = session.get(UserWorkout, workout_session.user_workout_id)
-    if membership is None:
+    if membership is None or membership.workout_id is None:
         return None
     return session.get(Workout, membership.workout_id)

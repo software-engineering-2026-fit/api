@@ -21,6 +21,7 @@ class WorkoutRouteTests(ApiTestCase):
             name="Bench Press",
             muscle_group="Chest",
             equipment="Barbell",
+            is_official=True,
         )
         self.session.add(exercise)
         self.session.commit()
@@ -110,6 +111,7 @@ class WorkoutRouteTests(ApiTestCase):
             name="Imported Squat",
             muscle_group="Legs",
             equipment="Barbell",
+            is_official=True,
         )
         self.session.add(exercise)
         self.session.commit()
@@ -239,6 +241,7 @@ class WorkoutRouteTests(ApiTestCase):
             name="Imported Press",
             muscle_group="Chest",
             equipment="Barbell",
+            is_official=True,
         )
         self.session.add(exercise)
         self.session.commit()
@@ -543,7 +546,9 @@ class WorkoutRouteTests(ApiTestCase):
         self.assertEqual(deleted_exercise.status_code, 204, deleted_exercise.text)
         self.session.expire_all()
         self.assertIsNone(self.session.get(Workout, UUID(workout_id)))
-        self.assertIsNone(self.session.get(WorkoutSession, UUID(session_id)))
+        preserved_session = self.session.get(WorkoutSession, UUID(session_id))
+        self.assertIsNotNone(preserved_session)
+        self.assertEqual(preserved_session.workout_name_snapshot, "Community plan")
         self.assertIsNone(self.session.get(Exercise, UUID(exercise_id)))
         self.assertEqual(
             self.session.exec(select(WorkoutSessionLog)).all(),

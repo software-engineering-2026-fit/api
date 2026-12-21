@@ -22,6 +22,7 @@ from app.models import (
     WorkoutRating,
     WorkoutSessionLog,
 )
+from app.services.exercise_service import get_visible_exercise
 from app.services.token_service import revoke_all_refresh_tokens
 from app.services.workout_service import (
     delete_workout,
@@ -512,7 +513,7 @@ def report_content(
         raise HTTPException(status_code=422, detail="Invalid content_id") from None
 
     if content_type == "exercise":
-        item = session.get(Exercise, content_uuid)
+        item = get_visible_exercise(session, content_uuid, current_user.id)
         if item is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exercise not found")
         if item.is_official:
@@ -575,7 +576,7 @@ def set_exercise_availability(
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
 ) -> dict:
-    if session.get(Exercise, exercise_id) is None:
+    if get_visible_exercise(session, exercise_id, current_user.id) is None:
         raise HTTPException(status_code=404, detail="Exercise not found")
     is_available = payload.get("is_available")
     if not isinstance(is_available, bool):

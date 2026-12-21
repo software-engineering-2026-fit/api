@@ -54,7 +54,7 @@ def read_user_profile(
     session: Annotated[Session, Depends(get_session)],
 ) -> UserProfileRead:
     user = get_user(session, user_id)
-    if user is None:
+    if user is None or user.is_banned:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found",
@@ -75,7 +75,10 @@ def read_user_profile(
     rating_rows = session.exec(
         select(WorkoutRating, Workout)
         .join(Workout, Workout.id == WorkoutRating.workout_id)
-        .where(WorkoutRating.user_id == user_id)
+        .where(
+            WorkoutRating.user_id == user_id,
+            (Workout.is_published == True) | (Workout.is_official == True),
+        )
         .order_by(Workout.name)
     ).all()
     ratings = []

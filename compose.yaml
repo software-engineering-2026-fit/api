@@ -10,8 +10,15 @@ services:
           path: ./app
           target: /app/app
 
+        - action: sync+restart
+          path: ./migrations
+          target: /app/migrations
+
         - action: rebuild
           path: ./pyproject.toml
+
+        - action: rebuild
+          path: ./uv.lock
 
 
     restart: unless-stopped

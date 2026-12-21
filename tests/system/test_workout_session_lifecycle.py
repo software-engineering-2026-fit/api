@@ -116,3 +116,79 @@ class WorkoutSessionLifecycleTests(ApiTestCase):
             )
 
         self.assertEqual(missing_session.status_code, 404)
+
+    def test_deleting_workout_preserves_session_and_logs(self) -> None:
+        with self.client() as client:
+            exercise_response = client.post(
+                "/exercises/",
+                json={
+                    "name": "Preserved Exercise",
+                    "muscle_group": "Legs",
+                    "equipment": "Barbell",
+                },
+            )
+            self.assertEqual(exercise_response.status_code, 201)
+            exercise_id = exercise_response.json()["id"]
+
+            workout_response = client.post(
+                "/workouts/",
+                json={"name": "Temp Workout"},
+            )
+            self.assertEqual(workout_response.status_code, 201)
+            workout_id = workout_response.json()["id"]
+
+            self.assertEqual(
+                client.post(
+                    f"/workouts/{workout_id}/exercises",
+                    json={"exercise_id": exercise_id},
+                ).status_code,
+                201,
+            )
+
+            session_response = client.post(
+                "/workout-sessions/",
+                json={"workout_id": workout_id},
+            )
+            self.assertEqual(session_response.status_code, 201)
+            session_id = session_response.json()["id"]
+
+            log_response = client.post(
+                f"/workout-sessions/{session_id}/logs",
+                json={"exercise_id": exercise_id, "reps": 5, "weight": 100},
+            )
+            self.assertEqual(log_response.status_code, 201)
+            log_id = log_response.json()["id"]
+
+            delete_workout_response = client.delete(f"/workouts/{workout_id}")
+            self.assertEqual(delete_workout_response.status_code, 204)
+
+            sessions_list = client.get("/workout-sessions/")
+            self.assertEqual(sessions_list.status_code, 200)
+            self.assertEqual(len(sessions_list.json()), 1)
+            listed_session = sessions_list.json()[0]
+            self.assertEqual(listed_session["id"], session_id)
+            self.assertIsNone(listed_session["workout_id"])
+            self.assertEqual(listed_session["workout_name"], "Temp Workout")
+            self.assertEqual([item["id"] for item in listed_session["logs"]], [log_id])
+
+            session_detail = client.get(f"/workout-sessions/{session_id}")
+            self.assertEqual(session_detail.status_code, 200)
+            self.assertIsNone(session_detail.json()["workout_id"])
+            self.assertEqual(session_detail.json()["workout_name"], "Temp Workout")
+
+            logs_response = client.get(f"/workout-sessions/{session_id}/logs")
+            self.assertEqual(logs_response.status_code, 200)
+            self.assertEqual([item["id"] for item in logs_response.json()], [log_id])
+
+            rejected_log = client.post(
+                f"/workout-sessions/{session_id}/logs",
+                json={"exercise_id": exercise_id, "reps": 5, "weight": 105},
+            )
+            self.assertEqual(rejected_log.status_code, 409)
+
+            self.assertEqual(
+                client.delete(f"/workout-sessions/{session_id}").status_code, 204
+            )
+            self.assertEqual(
+                client.get(f"/workout-sessions/{session_id}").status_code, 404
+            )

@@ -69,7 +69,9 @@ def add_workout_session(
         session.refresh(membership)
     if membership is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workout not found")
-    workout_session = create_workout_session(session, membership.id, data)
+    workout_session = create_workout_session(
+        session, membership.id, data, workout_name=workout.name
+    )
     return _read_session(session, workout_session)
 
 
@@ -132,7 +134,12 @@ def add_workout_session_log(
             detail="Cannot add logs to an ended workout session",
         )
     workout = get_workout_for_session(session, workout_session)
-    if workout is None or session.exec(
+    if workout is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot add logs to a session whose workout was deleted",
+        )
+    if session.exec(
         select(WorkoutExercise.id).where(
             WorkoutExercise.workout_id == workout.id,
             WorkoutExercise.exercise_id == data.exercise_id,
@@ -211,14 +218,16 @@ def _read_session(
     session: Session, workout_session: WorkoutSession
 ) -> WorkoutSessionRead:
     workout = get_workout_for_session(session, workout_session)
-    if workout is None:
-        raise RuntimeError("The workout for this session could not be found.")
 
     return WorkoutSessionRead(
         id=workout_session.id,
         user_workout_id=workout_session.user_workout_id,
-        workout_id=workout.id,
-        workout_name=workout.name,
+        workout_id=workout.id if workout is not None else None,
+        workout_name=(
+            workout.name
+            if workout is not None
+            else (workout_session.workout_name_snapshot or "Deleted workout")
+        ),
         date=workout_session.date,
         ended_at=workout_session.ended_at,
         logs=list_workout_session_logs(session, workout_session.id),

@@ -176,7 +176,7 @@ class SecurityHardeningTests(ApiTestCase):
         self.assertEqual(bool_rating.status_code, 422)
 
     def test_ended_session_rejects_log_edit_and_delete(self) -> None:
-        exercise = Exercise(name="Row")
+        exercise = Exercise(name="Row", is_official=True)
         self.session.add(exercise)
         self.session.commit()
 

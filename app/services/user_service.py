@@ -3,6 +3,11 @@ from uuid import UUID
 from sqlalchemy import func, or_
 from sqlmodel import Session, select
 
+from app.auth.lockout import (
+    ensure_not_locked,
+    register_failed_attempt,
+    register_successful_attempt,
+)
 from app.auth.security import hash_password, verify_password
 from app.models import (
     ContentReport,
@@ -45,12 +50,18 @@ def authenticate_user(
     user = session.exec(
         select(User).where(func.lower(User.email) == normalized_email)
     ).first()
-    if (
-        user is None
-        or not user.hashed_password
-        or not verify_password(password, user.hashed_password)
-    ):
+    if user is None or not user.hashed_password:
         return None
+    ensure_not_locked(user)
+    if not verify_password(password, user.hashed_password):
+        register_failed_attempt(user)
+        session.add(user)
+        session.commit()
+        return None
+    if register_successful_attempt(user):
+        session.add(user)
+        session.commit()
+        session.refresh(user)
     return user
 
 

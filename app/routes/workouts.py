@@ -21,7 +21,7 @@ from app.models import (
     WorkoutShareCodeRead,
     WorkoutShareCodeUpdate,
 )
-from app.services.exercise_service import get_exercise
+from app.services.exercise_service import get_visible_exercise
 from app.services.workout_service import (
     add_exercise_to_workout,
     build_workout_read,
@@ -318,7 +318,7 @@ def read_workout_exercises(
     session: Annotated[Session, Depends(get_session)],
 ) -> list[WorkoutExerciseRead]:
     _get_accessible_workout_or_404(session, workout_id, current_user)
-    return list_workout_exercises(session, workout_id)
+    return list_workout_exercises(session, workout_id, current_user.id)
 
 
 @router.post(
@@ -333,10 +333,10 @@ def add_workout_exercise(
     session: Annotated[Session, Depends(get_session)],
 ) -> list[WorkoutExerciseRead]:
     _get_own_workout_or_404(session, workout_id, current_user)
-    if get_exercise(session, data.exercise_id) is None:
+    if get_visible_exercise(session, data.exercise_id, current_user.id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exercise not found")
     add_exercise_to_workout(session, workout_id, data)
-    return list_workout_exercises(session, workout_id)
+    return list_workout_exercises(session, workout_id, current_user.id)
 
 
 @router.delete("/{workout_id}/exercises/{exercise_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -35,6 +35,6 @@ class ExerciseCreate(ExerciseBase):
 # API response for reading an exercise
 class ExerciseRead(ExerciseBase):
     id: UUID
-    created_by_id: UUID | None
+    created_by_id: UUID | None = None
     is_official: bool
-    is_flagged: bool
+    is_flagged: bool | None = None

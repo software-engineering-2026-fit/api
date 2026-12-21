@@ -20,20 +20,28 @@ class ExerciseSearchTests(unittest.TestCase):
                 session.add_all(
                     [
                         Exercise(
-                            name="Z Press", muscle_group="Shoulders", equipment="Barbell"
+                            name="Z Press",
+                            muscle_group="Shoulders",
+                            equipment="Barbell",
+                            is_official=True,
                         ),
                         Exercise(
                             name="Arnold Press",
                             muscle_group="Shoulders",
                             equipment="Dumbbell",
+                            is_official=True,
                         ),
                         Exercise(
-                            name="Bench Press", muscle_group="Chest", equipment="Barbell"
+                            name="Bench Press",
+                            muscle_group="Chest",
+                            equipment="Barbell",
+                            is_official=True,
                         ),
                         Exercise(
                             name="Military Press",
                             muscle_group="Shoulders",
                             equipment="Barbell",
+                            is_official=True,
                         ),
                     ]
                 )

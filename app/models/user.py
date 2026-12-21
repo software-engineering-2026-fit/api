@@ -1,6 +1,8 @@
+from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
+from sqlalchemy import DateTime
 from sqlmodel import Field, Relationship, SQLModel
 
 from app.models.workout import WorkoutRead
@@ -19,6 +21,13 @@ class User(SQLModel, table=True):
     is_admin: bool = Field(default=False, nullable=False)
     is_banned: bool = Field(default=False, nullable=False)
     ban_reason: str | None = Field(default=None, nullable=True)
+    # Login lockout state (internal only; never expose in response models).
+    failed_login_attempts: int = Field(
+        default=0, nullable=False, sa_column_kwargs={"server_default": "0"}
+    )
+    locked_until: datetime | None = Field(
+        default=None, nullable=True, sa_type=DateTime(timezone=True)
+    )
 
     workout_links: list["UserWorkout"] = Relationship(
         back_populates="user",

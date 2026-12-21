@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from sqlmodel import col, or_, select
 from sqlmodel.sql.expression import SelectOfScalar
 
@@ -36,6 +38,18 @@ class ExerciseQueryBuilder:
         if equipment:
             self._statement = self._statement.where(
                 col(Exercise.equipment).ilike(equipment.strip())
+            )
+        return self
+
+    def visible_to(self, user_id: UUID | None) -> "ExerciseQueryBuilder":
+        if user_id is None:
+            self._statement = self._statement.where(Exercise.is_official == True)
+        else:
+            self._statement = self._statement.where(
+                or_(
+                    Exercise.is_official == True,
+                    Exercise.created_by_id == user_id,
+                )
             )
         return self
 

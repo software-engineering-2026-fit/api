@@ -26,6 +26,7 @@ class WorkoutSession(SQLModel, table=True):
         nullable=True,
         sa_type=DateTime(timezone=True),
     )
+    workout_name_snapshot: str | None = Field(default=None, nullable=True)
 
     user_workout: "UserWorkout" = Relationship(back_populates="sessions")
     logs: list["WorkoutSessionLog"] = Relationship(

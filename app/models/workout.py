@@ -19,11 +19,11 @@ class WorkoutRead(SQLModel):
     id: UUID
     name: str
     description: str | None
-    created_by_id: UUID | None
+    created_by_id: UUID | None = None
     imported_from_id: UUID | None = None
     is_published: bool
     is_official: bool
-    is_flagged: bool
+    is_flagged: bool | None = None
     share_enabled: bool
     published_at: datetime | None
     is_owner: bool
@@ -65,7 +65,7 @@ class Workout(SQLModel, table=True):
 
     user_links: list["UserWorkout"] = Relationship(
         back_populates="workout",
-        sa_relationship_kwargs={"cascade": "all, delete-orphan", "passive_deletes": True},
+        sa_relationship_kwargs={"passive_deletes": True},
     )
     exercise_links: list["WorkoutExercise"] = Relationship(
         back_populates="workout",

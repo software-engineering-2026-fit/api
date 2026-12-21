@@ -7,6 +7,13 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
+from app.auth.lockout import (
+    AccountLockedError,
+    account_locked_http_exception,
+    ensure_not_locked,
+    register_failed_attempt,
+    register_successful_attempt,
+)
 from app.auth.rate_limit import rate_limit
 from app.auth.security import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
@@ -151,7 +158,10 @@ def login_for_access_token(
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
     session: Annotated[Session, Depends(get_session)],
 ) -> dict[str, str | int]:
-    user = authenticate_user(session, form_data.username, form_data.password)
+    try:
+        user = authenticate_user(session, form_data.username, form_data.password)
+    except AccountLockedError as error:
+        raise account_locked_http_exception(error.retry_after_seconds) from None
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -238,11 +248,23 @@ def change_password(
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
 ) -> dict[str, str | int | bool]:
-    if not verify_password(payload.current_password, current_user.hashed_password):
+    db_user = session.get(User, current_user.id)
+    target = db_user if db_user is not None else current_user
+    try:
+        ensure_not_locked(target)
+    except AccountLockedError as error:
+        raise account_locked_http_exception(error.retry_after_seconds) from None
+    if not verify_password(payload.current_password, target.hashed_password):
+        register_failed_attempt(target)
+        session.add(target)
+        session.commit()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Current password is incorrect",
         )
+    if register_successful_attempt(target):
+        session.add(target)
+        session.commit()
     if len(payload.new_password) < 8:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
