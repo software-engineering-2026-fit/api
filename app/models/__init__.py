@@ -38,7 +38,6 @@ from app.models.refresh_token import RefreshToken, RefreshTokenRequest
 from app.models.social import (
     ContentReport,
     ExercisePreference,
-    UserFollow,
     WorkoutRating,
     WorkoutShare,
 )
@@ -73,7 +72,6 @@ __all__ = [
     "WorkoutSessionLogCreate",
     "WorkoutSessionLogUpdate",
     "WorkoutSessionLogRead",
-    "UserFollow",
     "WorkoutRating",
     "WorkoutShare",
     "ContentReport",

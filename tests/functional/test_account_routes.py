@@ -327,7 +327,6 @@ class AccountRouteTests(ApiTestCase):
                 f"/workout-sessions/{session_id}/logs",
                 json={"exercise_id": exercise_id, "reps": 5, "weight": 10},
             )
-            client.post(f"/social/follow/{other_user_id}")
             deleted = client.delete("/auth/me")
 
         self.assertEqual(deleted.status_code, 204, deleted.text)

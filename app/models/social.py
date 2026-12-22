@@ -5,15 +5,6 @@ from sqlalchemy import DateTime, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
-class UserFollow(SQLModel, table=True):
-    __tablename__ = "user_follows"
-    __table_args__ = (UniqueConstraint("follower_id", "followed_id", name="uq_user_follows"),)
-
-    id: UUID = Field(default_factory=uuid4, primary_key=True)
-    follower_id: UUID = Field(foreign_key="users.id", index=True, nullable=False, ondelete="CASCADE")
-    followed_id: UUID = Field(foreign_key="users.id", index=True, nullable=False, ondelete="CASCADE")
-
-
 class WorkoutRating(SQLModel, table=True):
     __tablename__ = "workout_ratings"
     __table_args__ = (UniqueConstraint("user_id", "workout_id", name="uq_workout_ratings"),)

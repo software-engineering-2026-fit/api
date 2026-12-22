@@ -52,7 +52,6 @@ class WorkoutDataIntegrityTests(unittest.TestCase):
             "exercises",
             "workout_exercises",
             "workout_session_log",
-            "user_follows",
             "workout_ratings",
             "workout_shares",
             "content_reports",
@@ -117,7 +116,6 @@ class WorkoutDataIntegrityTests(unittest.TestCase):
                 "exhaustion_level",
                 "timestamp",
             },
-            "user_follows": {"id", "follower_id", "followed_id"},
             "workout_ratings": {"id", "user_id", "workout_id", "rating"},
             "workout_shares": {"id", "owner_id", "workout_id", "shared_with_id"},
             "content_reports": {
@@ -325,14 +323,24 @@ class WorkoutDataIntegrityTests(unittest.TestCase):
         session_row = WorkoutSession(
             user_workout=membership,
             date=datetime.now(timezone.utc),
+            ended_at=datetime.now(timezone.utc),
+        )
+        active_session_row = WorkoutSession(
+            user_workout=membership,
+            date=datetime.now(timezone.utc),
         )
         self.session.add_all(
             [
                 membership,
                 WorkoutExercise(workout_id=workout.id, exercise_id=exercise.id),
                 session_row,
+                active_session_row,
                 WorkoutSessionLog(
                     workout_session=session_row,
+                    exercise_id=exercise.id,
+                ),
+                WorkoutSessionLog(
+                    workout_session=active_session_row,
                     exercise_id=exercise.id,
                 ),
             ]
@@ -343,6 +351,7 @@ class WorkoutDataIntegrityTests(unittest.TestCase):
         user_id = user.id
         membership_id = membership.id
         session_id = session_row.id
+        active_session_id = active_session_row.id
 
         delete_workout(self.session, workout)
 
@@ -356,6 +365,7 @@ class WorkoutDataIntegrityTests(unittest.TestCase):
         preserved_session = self.session.get(WorkoutSession, session_id)
         self.assertIsNotNone(preserved_session)
         self.assertEqual(preserved_session.workout_name_snapshot, "Shared")
+        self.assertIsNone(self.session.get(WorkoutSession, active_session_id))
         self.assertEqual(len(self.session.exec(select(WorkoutSessionLog)).all()), 1)
 
     def test_db_delete_workout_nullifies_user_workout_and_preserves_sessions(self) -> None:

@@ -16,7 +16,6 @@ from app.models import (
     RefreshToken,
     User,
     UserCreate,
-    UserFollow,
     Workout,
     WorkoutRating,
     WorkoutShare,
@@ -107,17 +106,6 @@ def delete_user_account(session: Session, user: User) -> None:
     for exercise in exercises:
         exercise.created_by_id = None
         session.add(exercise)
-
-    follows = session.exec(
-        select(UserFollow).where(
-            or_(
-                UserFollow.follower_id == user.id,
-                UserFollow.followed_id == user.id,
-            )
-        )
-    ).all()
-    for follow in follows:
-        session.delete(follow)
 
     ratings = session.exec(
         select(WorkoutRating).where(WorkoutRating.user_id == user.id)

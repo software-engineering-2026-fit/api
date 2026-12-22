@@ -3,7 +3,7 @@ from uuid import UUID
 
 from datetime import datetime, timezone
 
-from sqlmodel import Session, select, update
+from sqlmodel import Session, delete, select, update
 
 from app.models import (
     Exercise,
@@ -42,7 +42,7 @@ def list_workouts(session: Session, user_id: UUID) -> list[Workout]:
     statement = (
         select(Workout)
         .join(UserWorkout, UserWorkout.workout_id == Workout.id)
-        .where(UserWorkout.user_id == user_id)
+        .where(UserWorkout.user_id == user_id, UserWorkout.owner == True)
         .distinct()
     )
     return list(session.exec(statement).all())
@@ -81,6 +81,7 @@ def build_workout_read(
         description=workout.description,
         created_by_id=creator_id,
         imported_from_id=imported_from_id,
+        is_imported=workout.imported_from_id is not None,
         is_published=workout.is_published,
         is_official=workout.is_official,
         is_flagged=None,
@@ -201,9 +202,31 @@ def delete_workout(session: Session, workout: Workout) -> None:
         ).all()
     )
     if membership_ids:
+        active_session_ids = list(
+            session.exec(
+                select(WorkoutSession.id).where(
+                    WorkoutSession.user_workout_id.in_(membership_ids),
+                    WorkoutSession.ended_at.is_(None),
+                )
+            ).all()
+        )
+        if active_session_ids:
+            session.exec(
+                delete(WorkoutSessionLog).where(
+                    WorkoutSessionLog.workout_session_id.in_(active_session_ids)
+                )
+            )
+            session.exec(
+                delete(WorkoutSession).where(
+                    WorkoutSession.id.in_(active_session_ids)
+                )
+            )
         session.exec(
             update(WorkoutSession)
-            .where(WorkoutSession.user_workout_id.in_(membership_ids))
+            .where(
+                WorkoutSession.user_workout_id.in_(membership_ids),
+                WorkoutSession.ended_at.is_not(None),
+            )
             .values(workout_name_snapshot=workout.name)
         )
         session.exec(

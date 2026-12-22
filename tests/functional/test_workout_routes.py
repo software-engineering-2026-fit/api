@@ -518,6 +518,7 @@ class WorkoutRouteTests(ApiTestCase):
                 f"/workout-sessions/{session_id}/logs",
                 json={"exercise_id": exercise_id, "reps": 8},
             )
+            client.post(f"/workout-sessions/{session_id}/end")
 
             stored_workout = self.session.get(Workout, UUID(workout_id))
             stored_exercise = self.session.get(Exercise, UUID(exercise_id))

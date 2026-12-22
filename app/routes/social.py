@@ -15,7 +15,6 @@ from app.models import (
     ExerciseCreate,
     ExercisePreference,
     User,
-    UserFollow,
     UserWorkout,
     Workout,
     WorkoutExercise,
@@ -424,46 +423,6 @@ def promote_workout(
     session.add(workout)
     session.commit()
     return {"id": str(workout.id), "is_official": True}
-
-
-@router.post("/follow/{user_id}", status_code=status.HTTP_201_CREATED)
-def follow_user(
-    user_id: UUID,
-    current_user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(get_session)],
-) -> dict:
-    if user_id == current_user.id:
-        raise HTTPException(status_code=422, detail="You cannot follow yourself")
-    if session.get(User, user_id) is None:
-        raise HTTPException(status_code=404, detail="User not found")
-    existing = session.exec(
-        select(UserFollow).where(
-            UserFollow.follower_id == current_user.id,
-            UserFollow.followed_id == user_id,
-        )
-    ).first()
-    if existing is None:
-        session.add(UserFollow(follower_id=current_user.id, followed_id=user_id))
-        session.commit()
-    return {"followed": True}
-
-
-@router.delete("/follow/{user_id}")
-def unfollow_user(
-    user_id: UUID,
-    current_user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[Session, Depends(get_session)],
-) -> dict:
-    link = session.exec(
-        select(UserFollow).where(
-            UserFollow.follower_id == current_user.id,
-            UserFollow.followed_id == user_id,
-        )
-    ).first()
-    if link:
-        session.delete(link)
-        session.commit()
-    return {"followed": False}
 
 
 @router.post("/workouts/{workout_id}/rate")

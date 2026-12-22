@@ -159,6 +159,9 @@ class WorkoutSessionLifecycleTests(ApiTestCase):
             self.assertEqual(log_response.status_code, 201)
             log_id = log_response.json()["id"]
 
+            end_response = client.post(f"/workout-sessions/{session_id}/end")
+            self.assertEqual(end_response.status_code, 200)
+
             delete_workout_response = client.delete(f"/workouts/{workout_id}")
             self.assertEqual(delete_workout_response.status_code, 204)
 

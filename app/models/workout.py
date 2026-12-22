@@ -21,6 +21,7 @@ class WorkoutRead(SQLModel):
     description: str | None
     created_by_id: UUID | None = None
     imported_from_id: UUID | None = None
+    is_imported: bool = False
     is_published: bool
     is_official: bool
     is_flagged: bool | None = None

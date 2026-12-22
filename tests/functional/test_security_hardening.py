@@ -175,7 +175,7 @@ class SecurityHardeningTests(ApiTestCase):
         self.assertEqual(self_user_report.status_code, 403)
         self.assertEqual(bool_rating.status_code, 422)
 
-    def test_ended_session_rejects_log_edit_and_delete(self) -> None:
+    def test_ended_session_rejects_log_edit_and_allows_delete(self) -> None:
         exercise = Exercise(name="Row", is_official=True)
         self.session.add(exercise)
         self.session.commit()
@@ -203,4 +203,4 @@ class SecurityHardeningTests(ApiTestCase):
             deleted = client.delete(f"/workout-sessions/{session_id}/logs/{log_id}")
 
         self.assertEqual(edited.status_code, 409)
-        self.assertEqual(deleted.status_code, 409)
+        self.assertEqual(deleted.status_code, 204)

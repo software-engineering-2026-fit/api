@@ -224,6 +224,11 @@ def create_workout_share_code(
 
 
 def _enable_workout_sharing(session: Session, workout: Workout) -> None:
+    if workout.imported_from_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Imported workouts cannot be shared",
+        )
     if workout.share_code is None:
         code = workout_share_code(workout.id, workout.name)
         _ensure_share_code_available(session, code, workout.id)

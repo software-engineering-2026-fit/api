@@ -187,11 +187,6 @@ def remove_workout_session_log(
     session: Annotated[Session, Depends(get_session)],
 ) -> Response:
     workout_session = _get_session_or_404(session, session_id, current_user)
-    if workout_session.ended_at is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Cannot delete logs from an ended workout session",
-        )
     log_and_exercise = get_workout_session_log(
         session, log_id, workout_session.id
     )
